@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { hashPasswordOnServer, verifyPasswordOnServer } from '../lib/api';
 import { clearFirebaseAuthSession } from '../lib/firebase';
 import {
@@ -120,6 +120,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [platformNotifications, setPlatformNotifications] = useState<PlatformAuditNotification[]>([]);
   const [activeShopData, setActiveShopData] = useState<ShopSnapshot | null>(null);
   const [loadingData, setLoadingData] = useState(false);
+  const seedPromiseRef = useRef<Promise<void> | null>(null);
 
   const clearInMemoryWorkspace = useCallback(() => {
     setActiveShopData(null);
@@ -240,7 +241,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const seedFlag = 'dokanos_auto_test_seed_v3';
     if (!localStorage.getItem(seedFlag)) {
-      ensureSampleTestShopsAndData()
+      seedPromiseRef.current = ensureSampleTestShopsAndData()
         .then(() => {
           localStorage.setItem(seedFlag, '1');
         })
@@ -403,6 +404,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSession(devSession);
         await refreshDeveloperWorkspace();
         return devSession;
+      }
+
+      // Ensure initial sample shops (shop001/shop002) finish seeding before checking accounts
+      if (seedPromiseRef.current) {
+        await seedPromiseRef.current;
+      } else if (!localStorage.getItem('dokanos_auto_test_seed_v3')) {
+        try {
+          await ensureSampleTestShopsAndData();
+          localStorage.setItem('dokanos_auto_test_seed_v3', '1');
+        } catch {
+          // Proceed even if sample seeding fails
+        }
       }
 
       // 1b. Platform Manager / Platform HR authentication
