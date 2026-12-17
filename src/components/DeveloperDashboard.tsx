@@ -784,25 +784,25 @@ export const DeveloperDashboard: React.FC = () => {
         />
       )}
 
-      {/* Executive Slate Sidebar (Matches Shop Workspace Sidebar) */}
+      {/* Executive Light Sidebar (Matches Shop Workspace Sidebar) */}
       <aside
         className={`${
           mobileMenuOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'
-        } lg:sticky lg:top-0 lg:h-screen lg:flex w-64 bg-slate-950 text-slate-100 border-r border-slate-800/90 flex-col shrink-0 no-print`}
+        } lg:sticky lg:top-0 lg:h-screen lg:flex w-64 bg-white text-slate-800 border-r border-slate-200 flex-col shrink-0 shadow-xl lg:shadow-none no-print`}
       >
-        <div className="h-16 px-4 border-b border-slate-800/90 flex items-center justify-between gap-2.5 shrink-0">
+        <div className="h-16 px-4 border-b border-slate-200/80 flex items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/src/assets/images/avatar_developer_admin_1796679891622.jpg"
               alt="Developer Admin"
               referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-lg object-cover border border-slate-700 shrink-0"
+              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
             />
             <div className="min-w-0">
-              <div className="font-display font-semibold text-sm text-white truncate">
+              <div className="font-display font-semibold text-sm text-slate-900 truncate">
                 {platformConfig?.platformName || 'DokanOS Admin'}
               </div>
-              <div className="text-[11px] font-mono text-slate-400 truncate">
+              <div className="text-[11px] font-mono text-slate-500 truncate">
                 {session?.role || 'Developer'} · {session?.actorUsername}
               </div>
             </div>
@@ -810,7 +810,7 @@ export const DeveloperDashboard: React.FC = () => {
           <button
             type="button"
             onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-md"
+            className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100"
             aria-label="Close navigation"
           >
             <X className="w-4 h-4" />
@@ -825,8 +825,8 @@ export const DeveloperDashboard: React.FC = () => {
               <React.Fragment key={item.id}>
                 {showGroupHeader && (
                   <div
-                    className={`px-3 text-[11px] font-medium text-slate-500 ${
-                      idx === 0 ? 'pt-1 pb-1.5' : 'pt-4 pb-1.5 border-t border-slate-800/80 mt-2.5'
+                    className={`px-3 text-[11px] font-medium text-slate-400 ${
+                      idx === 0 ? 'pt-1 pb-1.5' : 'pt-4 pb-1.5 border-t border-slate-200/80 mt-2.5'
                     }`}
                   >
                     {item.group}
@@ -840,8 +840,8 @@ export const DeveloperDashboard: React.FC = () => {
                   }}
                   className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                     isActive
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-900 hover:text-white'
+                      ? 'bg-emerald-700 text-white font-semibold shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
@@ -851,7 +851,7 @@ export const DeveloperDashboard: React.FC = () => {
                   {typeof item.badge === 'number' && item.badge > 0 && (
                     <span
                       className={`text-[11px] font-mono-num font-semibold shrink-0 ${
-                        isActive ? 'text-white' : 'text-rose-400'
+                        isActive ? 'text-white' : 'text-rose-600'
                       }`}
                     >
                       {item.badge}
@@ -863,9 +863,9 @@ export const DeveloperDashboard: React.FC = () => {
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-800/90 space-y-2 shrink-0">
-          <div className="px-2.5 py-1.5 text-[11px] text-slate-400 flex items-center justify-between gap-2">
-            <span className="truncate font-medium text-slate-200">{session?.actorName}</span>
+        <div className="p-3 border-t border-slate-200/80 space-y-2 shrink-0 bg-slate-50/70">
+          <div className="px-2.5 py-1.5 text-[11px] text-slate-500 flex items-center justify-between gap-2">
+            <span className="truncate font-medium text-slate-800">{session?.actorName}</span>
             <span className="font-mono text-slate-500 shrink-0">{session?.actorUsername}</span>
           </div>
           <button
@@ -874,7 +874,7 @@ export const DeveloperDashboard: React.FC = () => {
               setMobileMenuOpen(false);
               setSession(null);
             }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-rose-200 bg-rose-950/50 border border-rose-900/70 hover:bg-rose-900/70 hover:text-white rounded-lg transition-colors whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white hover:border-rose-600 rounded-lg transition-colors whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{language === 'bn' ? 'লগআউট' : 'Logout'}</span>
@@ -883,7 +883,7 @@ export const DeveloperDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => disconnectAccount()}
-              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-200 hover:bg-slate-900 rounded-lg transition-colors"
+              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
             >
               Switch Google Account
             </button>

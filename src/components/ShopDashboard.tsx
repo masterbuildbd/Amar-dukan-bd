@@ -348,38 +348,37 @@ export const ShopDashboard: React.FC = () => {
         />
       )}
 
-      {/* Executive Modern Sidebar */}
+      {/* Executive Light Sidebar */}
       <aside
         className={`${
           mobileMenuOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'
-        } lg:sticky lg:top-0 lg:h-screen lg:flex w-[268px] bg-slate-950 text-slate-100 border-r border-slate-800/80 flex-col shrink-0 shadow-xl lg:shadow-none no-print`}
+        } lg:sticky lg:top-0 lg:h-screen lg:flex w-[268px] bg-white text-slate-800 border-r border-slate-200 flex-col shrink-0 shadow-xl lg:shadow-none no-print`}
       >
         {/* Shop Identity Header Card */}
-        <div className="p-3.5 border-b border-white/[0.07] shrink-0">
-          <div className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+        <div className="p-3.5 border-b border-slate-200/80 shrink-0">
+          <div className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-slate-50 border border-slate-200/80">
             <div className="flex items-center gap-2.5 min-w-0">
               <img
                 src={shop.logoUrl || '/src/assets/images/default_shop_emblem_1796679892064.jpg'}
                 alt={shop.name}
                 referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-lg object-cover ring-1 ring-emerald-500/40 shrink-0"
+                className="w-9 h-9 rounded-lg object-cover ring-1 ring-emerald-500/30 shrink-0"
               />
               <div className="min-w-0">
-                <div className="font-display font-bold text-[13px] text-white truncate leading-tight">
+                <div className="font-display font-bold text-[13px] text-slate-900 truncate leading-tight">
                   {shop.name}
                 </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-mono text-emerald-400 truncate">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-mono text-emerald-700 font-semibold truncate">
                   <span className="truncate">{shop.shopCode}</span>
-                  <span className="text-slate-500">·</span>
-                  <span className="text-slate-400 truncate">{shop.shopModel || 'Full ERP'}</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-slate-500 font-normal truncate">{shop.shopModel || 'Full ERP'}</span>
                 </div>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-lg hover:bg-slate-200/60 transition-colors"
               aria-label="Close navigation"
             >
               <X className="w-4 h-4" />
@@ -387,20 +386,20 @@ export const ShopDashboard: React.FC = () => {
           </div>
 
           {/* Quick Menu Search */}
-          <div className="mt-2.5 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.07] focus-within:border-emerald-500/50 focus-within:bg-white/[0.06] transition-colors">
-            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <div className="mt-2.5 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 focus-within:border-emerald-600 focus-within:bg-white transition-colors">
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input
               type="text"
               value={menuSearch}
               onChange={(e) => setMenuSearch(e.target.value)}
               placeholder={language === 'bn' ? 'মেনু খুঁজুন...' : 'Quick find menu...'}
-              className="w-full bg-transparent text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none"
+              className="w-full bg-transparent text-[11px] text-slate-800 placeholder:text-slate-400 focus:outline-none"
             />
             {menuSearch && (
               <button
                 type="button"
                 onClick={() => setMenuSearch('')}
-                className="text-slate-500 hover:text-slate-300"
+                className="text-slate-400 hover:text-slate-700"
                 aria-label="Clear search"
               >
                 <X className="w-3 h-3" />
@@ -424,7 +423,7 @@ export const ShopDashboard: React.FC = () => {
                 <React.Fragment key={item.id}>
                   {showGroupHeader && (
                     <div
-                      className={`px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 ${
+                      className={`px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-400 ${
                         idx === 0 ? 'pt-1.5 pb-1' : 'pt-4 pb-1'
                       }`}
                     >
@@ -439,22 +438,16 @@ export const ShopDashboard: React.FC = () => {
                     }}
                     className={`group relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-[12.5px] font-medium rounded-xl transition-all duration-150 whitespace-nowrap ${
                       isActive
-                        ? 'bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/25 shadow-xs'
-                        : 'text-slate-300 border border-transparent hover:bg-white/[0.06] hover:text-white'
+                        ? 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200/90 shadow-xs'
+                        : 'text-slate-600 border border-transparent hover:bg-slate-100/80 hover:text-slate-900'
                     }`}
                   >
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-emerald-400"
-                      />
-                    )}
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
                           isActive
-                            ? 'bg-emerald-500/25 text-emerald-300'
-                            : 'bg-white/[0.04] text-slate-400 group-hover:bg-white/[0.08] group-hover:text-slate-100'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-slate-100 text-slate-500 group-hover:bg-white group-hover:text-slate-800'
                         }`}
                       >
                         {item.icon}
@@ -462,17 +455,17 @@ export const ShopDashboard: React.FC = () => {
                       <span className="truncate">{item.label}</span>
                     </span>
                     {item.id === 'transfers' && pendingTransferCount > 0 && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-amber-400 text-slate-950 shrink-0">
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-amber-100 text-amber-800 shrink-0">
                         {pendingTransferCount}
                       </span>
                     )}
                     {item.id === 'prn' && openPrnCount > 0 && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-sky-400 text-slate-950 shrink-0">
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-sky-100 text-sky-800 shrink-0">
                         {openPrnCount}
                       </span>
                     )}
                     {item.id === 'po' && openPoCount > 0 && (
-                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-indigo-400 text-white shrink-0">
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-indigo-100 text-indigo-800 shrink-0">
                         {openPoCount}
                       </span>
                     )}
@@ -484,14 +477,14 @@ export const ShopDashboard: React.FC = () => {
         </nav>
 
         {/* User Profile & Actions Footer */}
-        <div className="p-3 border-t border-white/[0.07] space-y-2 shrink-0 bg-slate-950/90">
-          <div className="p-2 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+        <div className="p-3 border-t border-slate-200/80 space-y-2 shrink-0 bg-slate-50/70">
+          <div className="p-2 rounded-xl bg-white border border-slate-200/80 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
               {(session.actorName || 'U').slice(0, 1).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-white truncate">{session.actorName}</div>
-              <div className="text-[10px] text-slate-400 truncate">
+              <div className="text-xs font-semibold text-slate-900 truncate">{session.actorName}</div>
+              <div className="text-[10px] text-slate-500 truncate">
                 {session.role} · <span className="font-mono text-slate-500">{session.actorUsername}</span>
               </div>
             </div>
@@ -502,7 +495,7 @@ export const ShopDashboard: React.FC = () => {
               setMobileMenuOpen(false);
               setSession(null);
             }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-200 bg-rose-500/10 border border-rose-500/25 hover:bg-rose-600 hover:text-white hover:border-rose-600 rounded-xl transition-all whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white hover:border-rose-600 rounded-xl transition-all whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{t(language, 'logout')}</span>
@@ -511,7 +504,7 @@ export const ShopDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => disconnectAccount()}
-              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] rounded-lg transition-colors"
+              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
             >
               Switch Google Account
             </button>
