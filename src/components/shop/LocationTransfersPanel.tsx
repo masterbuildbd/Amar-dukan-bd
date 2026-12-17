@@ -1,0 +1,1524 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  Download,
+  FileText,
+  MapPin,
+  PackageCheck,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { useApp } from '../../context/AppContext';
+import { exportRowsToExcel } from '../../lib/exportUtils';
+import {
+  cancelLocationTransferTransaction,
+  createLocationTransferTransaction,
+  receiveLocationTransferTransaction,
+  updateShopFields,
+} from '../../lib/firestoreService';
+import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
+import {
+  formatLocationStockBreakdown,
+  getShopLocations,
+  getStockAtLocation,
+} from '../../lib/locationStock';
+import { hasPermission } from '../../lib/permissions';
+import { isProductAllowedInModule } from '../../lib/shopModules';
+import { convertToBaseQty, formatStockSummary, getEffectiveUnitConversions } from '../../lib/units';
+import { LocationTransfer, LocationTransferItem, LocationTransferStatus } from '../../types';
+import { TransferDocumentInvoice, TransferInvoiceCopy } from './TransferDocumentInvoice';
+
+interface DraftLine {
+  productId: string;
+  unit: string;
+  qty: number;
+}
+
+export const LocationTransfersPanel: React.FC = () => {
+  const { activeShopData, session, language, refreshActiveShop } = useApp();
+
+  const shop = activeShopData?.shop;
+  const products = activeShopData?.products || [];
+  const locationTransfers = activeShopData?.locationTransfers || [];
+
+  const canManageInventory = session
+    ? session.role === 'Shop Owner' || hasPermission(session.permissions, 'inventory.manage')
+    : false;
+
+  const locations = useMemo(() => getShopLocations(shop, products), [shop, products]);
+
+  const [locationFilter, setLocationFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | LocationTransferStatus>('all');
+  const [search, setSearch] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Add Location mini-modal
+  const [showAddLocation, setShowAddLocation] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
+
+  // Dispatch (New Transfer) Modal
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [fromLocation, setFromLocation] = useState<string>(locations[0] || 'Main Store');
+  const [toLocation, setToLocation] = useState<string>(locations[1] || '');
+  const [senderNote, setSenderNote] = useState('');
+  const [transferDate, setTransferDate] = useState(todayISO());
+  const [openSenderInvoiceOnDispatch, setOpenSenderInvoiceOnDispatch] = useState(true);
+  const [draftLines, setDraftLines] = useState<DraftLine[]>([]);
+
+  // Receive Modal
+  const [receiveTarget, setReceiveTarget] = useState<LocationTransfer | null>(null);
+  const [receiveQtys, setReceiveQtys] = useState<Record<string, number>>({});
+  const [receiverNote, setReceiverNote] = useState('');
+  const [openReceiverInvoiceOnConfirm, setOpenReceiverInvoiceOnConfirm] = useState(true);
+
+  // Cancel confirmation state
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+
+  // Invoice Preview Modal
+  const [invoicePreview, setInvoicePreview] = useState<{
+    transfer: LocationTransfer;
+    copy: TransferInvoiceCopy;
+  } | null>(null);
+
+  const eligibleProducts = useMemo(
+    () => products.filter((p) => isProductAllowedInModule(p, shop, 'inventory')),
+    [products, shop]
+  );
+
+  const sortedTransfers = useMemo(
+    () =>
+      [...locationTransfers].sort(
+        (a, b) => b.createdAt.localeCompare(a.createdAt) || b.date.localeCompare(a.date)
+      ),
+    [locationTransfers]
+  );
+
+  const pendingTransfers = useMemo(
+    () =>
+      sortedTransfers.filter((tr) => {
+        if (tr.status !== 'in_transit' && tr.status !== 'partially_received') return false;
+        if (locationFilter !== 'all' && tr.toLocation !== locationFilter && tr.fromLocation !== locationFilter) {
+          return false;
+        }
+        return true;
+      }),
+    [sortedTransfers, locationFilter]
+  );
+
+  const filteredTransfers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return sortedTransfers.filter((tr) => {
+      if (statusFilter !== 'all' && tr.status !== statusFilter) return false;
+      if (
+        locationFilter !== 'all' &&
+        tr.fromLocation !== locationFilter &&
+        tr.toLocation !== locationFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        tr.transferNumber.toLowerCase().includes(q) ||
+        tr.senderInvoiceNo.toLowerCase().includes(q) ||
+        tr.receiverInvoiceNo.toLowerCase().includes(q) ||
+        tr.fromLocation.toLowerCase().includes(q) ||
+        tr.toLocation.toLowerCase().includes(q) ||
+        tr.sentBy.toLowerCase().includes(q) ||
+        (tr.receivedBy || '').toLowerCase().includes(q) ||
+        tr.items.some(
+          (i) =>
+            i.productNameEn.toLowerCase().includes(q) ||
+            (i.productNameBn || '').toLowerCase().includes(q) ||
+            i.productCode.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [sortedTransfers, statusFilter, locationFilter, search]);
+
+  const metrics = useMemo(() => {
+    const inTransit = locationTransfers.filter(
+      (t) => t.status === 'in_transit' || t.status === 'partially_received'
+    );
+    const received = locationTransfers.filter((t) => t.status === 'received');
+    const inTransitValue = inTransit.reduce((acc, t) => acc + (t.totalValue || 0), 0);
+    const receivedValue = received.reduce((acc, t) => acc + (t.totalValue || 0), 0);
+    const totalOnHandUnits = products.reduce((acc, p) => acc + Math.max(0, p.currentStock || 0), 0);
+    return {
+      inTransitCount: inTransit.length,
+      inTransitValue,
+      receivedCount: received.length,
+      receivedValue,
+      locationCount: locations.length,
+      totalOnHandUnits,
+    };
+  }, [locationTransfers, products, locations.length]);
+
+  const locationStockRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.nameEn.toLowerCase().includes(q) ||
+          p.nameBn.toLowerCase().includes(q) ||
+          p.code.toLowerCase().includes(q)
+        );
+      })
+      .map((p) => {
+        const primary = locations[0] || 'Main Store';
+        const locQty =
+          locationFilter === 'all' ? p.currentStock : getStockAtLocation(p, locationFilter, primary);
+        const breakdown = formatLocationStockBreakdown(p, primary);
+        return { product: p, locQty, breakdown };
+      })
+      .filter((row) => (locationFilter === 'all' ? true : row.locQty > 0));
+  }, [products, locationFilter, locations, search]);
+
+  if (!activeShopData || !session || !shop) return null;
+
+  const openNewTransferModal = () => {
+    const defaultFrom =
+      locationFilter !== 'all' ? locationFilter : locations[0] || 'Main Store';
+    const defaultTo = locations.find((l) => l !== defaultFrom) || '';
+    const firstWithStock =
+      eligibleProducts.find(
+        (p) => getStockAtLocation(p, defaultFrom, locations[0] || 'Main Store') > 0
+      ) || eligibleProducts[0];
+    setFromLocation(defaultFrom);
+    setToLocation(defaultTo);
+    setSenderNote('');
+    setTransferDate(todayISO());
+    setDraftLines(
+      firstWithStock
+        ? [{ productId: firstWithStock.id, unit: firstWithStock.baseUnit, qty: 1 }]
+        : []
+    );
+    setErrorMsg('');
+    setShowCreateModal(true);
+  };
+
+  const handleAddLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newLocationName.trim();
+    if (!cleaned) return;
+    if (locations.some((l) => l.toLowerCase() === cleaned.toLowerCase())) {
+      setErrorMsg(
+        language === 'bn' ? 'এই লোকেশনটি ইতিমধ্যে তালিকায় আছে।' : 'This location already exists.'
+      );
+      return;
+    }
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const nextWarehouses = Array.from(new Set([...(shop.warehouses || ['Main Store']), cleaned]));
+      await updateShopFields(shop.id, { warehouses: nextWarehouses });
+      await refreshActiveShop();
+      setNewLocationName('');
+      setShowAddLocation(false);
+      if (showCreateModal && (!toLocation || toLocation === fromLocation)) {
+        setToLocation(cleaned);
+      }
+      setNotice(
+        language === 'bn'
+          ? `নতুন লোকেশন "${cleaned}" যোগ করা হয়েছে।`
+          : `Added new location "${cleaned}".`
+      );
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to add location.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddDraftLine = () => {
+    const unused =
+      eligibleProducts.find(
+        (p) =>
+          !draftLines.some((d) => d.productId === p.id) &&
+          getStockAtLocation(p, fromLocation, locations[0] || 'Main Store') > 0
+      ) ||
+      eligibleProducts.find((p) => !draftLines.some((d) => d.productId === p.id)) ||
+      eligibleProducts[0];
+    if (!unused) return;
+    setDraftLines((prev) => [...prev, { productId: unused.id, unit: unused.baseUnit, qty: 1 }]);
+  };
+
+  const handleDispatchTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    if (!fromLocation || !toLocation) {
+      setErrorMsg(
+        language === 'bn'
+          ? 'প্রেরক ও গ্রহণকারী উভয় লোকেশন নির্বাচন করুন।'
+          : 'Please select both From Location and To Location.'
+      );
+      return;
+    }
+    if (fromLocation === toLocation) {
+      setErrorMsg(
+        language === 'bn'
+          ? 'প্রেরক ও গ্রহণকারী লোকেশন ভিন্ন হতে হবে।'
+          : 'From Location and To Location must be different.'
+      );
+      return;
+    }
+    if (draftLines.length === 0) {
+      setErrorMsg(
+        language === 'bn' ? 'কমপক্ষে একটি পণ্য যোগ করুন।' : 'Add at least one item to transfer.'
+      );
+      return;
+    }
+
+    // Aggregate quantities per product to validate stock at From Location
+    const totalBaseByProduct = new Map<string, number>();
+    const itemsPayload: LocationTransferItem[] = [];
+
+    for (const line of draftLines) {
+      const prod = products.find((p) => p.id === line.productId);
+      if (!prod) continue;
+      const qty = Number(line.qty) || 0;
+      if (qty <= 0) {
+        setErrorMsg(`Quantity for "${prod.nameEn}" must be greater than zero.`);
+        return;
+      }
+      const convMap = getEffectiveUnitConversions(prod);
+      const baseQty = convertToBaseQty(qty, line.unit, prod.baseUnit, convMap);
+      const runningBase = (totalBaseByProduct.get(prod.id) || 0) + baseQty;
+      totalBaseByProduct.set(prod.id, runningBase);
+
+      const avail = getStockAtLocation(prod, fromLocation, locations[0] || 'Main Store');
+      if (runningBase > avail + 0.0001) {
+        setErrorMsg(
+          language === 'bn'
+            ? `"${prod.nameEn}" এর পর্যাপ্ত স্টক ${fromLocation}-এ নেই (মজুদ: ${avail} ${prod.baseUnit})।`
+            : `Insufficient stock for "${prod.nameEn}" at ${fromLocation} (Available: ${avail} ${prod.baseUnit}).`
+        );
+        return;
+      }
+
+      const unitCost = Number((prod.purchasePrice || prod.sellingPrice || 0).toFixed(2));
+      itemsPayload.push({
+        productId: prod.id,
+        productNameEn: prod.nameEn,
+        productNameBn: prod.nameBn || '',
+        productCode: prod.code,
+        unit: line.unit,
+        baseUnit: prod.baseUnit,
+        sentQty: Number(qty.toFixed(4)),
+        sentBaseQty: baseQty,
+        receivedQty: 0,
+        receivedBaseQty: 0,
+        unitCost,
+        totalValue: Number((baseQty * unitCost).toFixed(2)),
+      });
+    }
+
+    if (itemsPayload.length === 0) return;
+
+    setBusy(true);
+    try {
+      const created = await createLocationTransferTransaction(
+        shop.id,
+        {
+          fromLocation,
+          toLocation,
+          items: itemsPayload,
+          senderNote,
+          date: transferDate,
+        },
+        session.actorName,
+        session.role
+      );
+      await refreshActiveShop();
+      setShowCreateModal(false);
+      setNotice(
+        language === 'bn'
+          ? `ট্রান্সফার ${created.transferNumber} পাঠানো হয়েছে (${fromLocation} থেকে বিয়োগ হয়েছে)। ${toLocation}-এ রিসিভ করলে স্টকে দেখাবে।`
+          : `Transfer ${created.transferNumber} dispatched and deducted from ${fromLocation}. Items will appear at ${toLocation} once received.`
+      );
+      if (openSenderInvoiceOnDispatch) {
+        setInvoicePreview({ transfer: created, copy: 'sender' });
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to dispatch location transfer.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openReceiveModal = (tr: LocationTransfer) => {
+    const initial: Record<string, number> = {};
+    tr.items.forEach((item) => {
+      initial[item.productId] = item.sentQty;
+    });
+    setReceiveQtys(initial);
+    setReceiverNote(tr.receiverNote || '');
+    setErrorMsg('');
+    setReceiveTarget(tr);
+  };
+
+  const handleConfirmReceive = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!receiveTarget) return;
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const entries = receiveTarget.items.map((item) => {
+        const val = Number(receiveQtys[item.productId] ?? item.sentQty);
+        const bounded = Math.min(item.sentQty, Math.max(item.receivedQty, val));
+        return { productId: item.productId, receivedQty: Number(bounded.toFixed(4)) };
+      });
+      const updated = await receiveLocationTransferTransaction(
+        shop.id,
+        receiveTarget.id,
+        entries,
+        receiverNote,
+        session.actorName,
+        session.role
+      );
+      await refreshActiveShop();
+      setReceiveTarget(null);
+      setNotice(
+        language === 'bn'
+          ? `${updated.transferNumber} রিসিভ সম্পন্ন হয়েছে (${updated.status === 'received' ? 'সম্পূর্ণ' : 'আংশিক'}) — ${updated.toLocation} স্টকে যোগ হয়েছে।`
+          : `Confirmed receipt for ${updated.transferNumber} (${updated.status === 'received' ? 'Received in full' : 'Partially received'}). Stock is now active at ${updated.toLocation}.`
+      );
+      if (openReceiverInvoiceOnConfirm) {
+        setInvoicePreview({ transfer: updated, copy: 'receiver' });
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to confirm receipt.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancelTransfer = async (transferId: string) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const cancelled = await cancelLocationTransferTransaction(
+        shop.id,
+        transferId,
+        session.actorName,
+        session.role,
+        'Cancelled before receipt'
+      );
+      await refreshActiveShop();
+      setConfirmCancelId(null);
+      setNotice(
+        language === 'bn'
+          ? `${cancelled.transferNumber} বাতিল করা হয়েছে এবং স্টক ${cancelled.fromLocation}-এ ফেরত দেওয়া হয়েছে।`
+          : `Cancelled ${cancelled.transferNumber}. Stock returned to ${cancelled.fromLocation}.`
+      );
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to cancel transfer.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const renderStatusBadge = (status: LocationTransferStatus) => {
+    switch (status) {
+      case 'received':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+            <CheckCircle2 className="w-3 h-3" />
+            <span>{language === 'bn' ? 'রিসিভড (গৃহীত)' : 'Received'}</span>
+          </span>
+        );
+      case 'partially_received':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+            <Clock className="w-3 h-3" />
+            <span>{language === 'bn' ? 'আংশিক রিসিভড' : 'Partial Received'}</span>
+          </span>
+        );
+      case 'cancelled':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+            <XCircle className="w-3 h-3" />
+            <span>{language === 'bn' ? 'বাতিল / ফেরত' : 'Cancelled'}</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+            <Clock className="w-3 h-3" />
+            <span>{language === 'bn' ? 'পথে (অপেক্ষমাণ)' : 'Not Received Yet'}</span>
+          </span>
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Header Toolbar */}
+      <div className="erp-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 no-print">
+        <div>
+          <h2 className="text-base font-display font-bold text-slate-900">
+            {language === 'bn'
+              ? 'লোকেশন-টু-লোকেশন স্টক ট্রান্সফার ও রিসিভ'
+              : 'Location-to-Location Stock Transfers & Receiving'}
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {language === 'bn'
+              ? 'প্রেরণের সাথে সাথে প্রেরক লোকেশন থেকে স্টক বিয়োগ হয় এবং গ্রহণকারী রিসিভ কনফার্ম করলেই গন্তব্য লোকেশনে প্রদর্শিত হয়।'
+              : 'Stock deducts immediately from sender upon dispatch and appears at the destination only after receipt confirmation.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <select
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              className="text-xs font-medium bg-transparent text-slate-800 focus:outline-none"
+            >
+              <option value="all">
+                {language === 'bn' ? 'সব লোকেশন' : `All Locations (${locations.length})`}
+              </option>
+              {locations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {canManageInventory && (
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setShowAddLocation(true);
+              }}
+              className="erp-btn-secondary"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'নতুন লোকেশন' : 'Add Location'}</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() =>
+              exportRowsToExcel(
+                sortedTransfers.flatMap((tr) =>
+                  tr.items.map((item) => ({
+                    TransferNo: tr.transferNumber,
+                    SenderInvoice: tr.senderInvoiceNo,
+                    ReceiverInvoice: tr.receiverInvoiceNo,
+                    FromLocation: tr.fromLocation,
+                    ToLocation: tr.toLocation,
+                    Status: tr.status,
+                    ProductCode: item.productCode,
+                    ProductName: item.productNameEn,
+                    Unit: item.unit,
+                    SentQty: item.sentQty,
+                    ReceivedQty: item.receivedQty,
+                    SentBy: tr.sentBy,
+                    SentDate: tr.date,
+                    ReceivedBy: tr.receivedBy || 'Pending',
+                    ReceivedDate: tr.receivedDate || '',
+                  }))
+                ),
+                'LocationTransfers',
+                `${shop.shopCode}-transfers-${todayISO()}`
+              )
+            }
+            className="erp-btn-secondary"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+
+          {canManageInventory && (
+            <button
+              type="button"
+              onClick={openNewTransferModal}
+              className="erp-btn-primary"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'নতুন ট্রান্সফার পাঠান' : 'New Location Transfer'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {notice && (
+        <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2 no-print">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice('')}
+            className="text-emerald-700 hover:underline whitespace-nowrap"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {errorMsg && !showCreateModal && !receiveTarget && !showAddLocation && (
+        <div className="px-4 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 no-print">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* 4-Card Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 no-print">
+        <div className="erp-card p-4">
+          <div className="text-xs font-medium text-slate-500">
+            {language === 'bn' ? 'রিসিভ অপেক্ষমাণ (পথে)' : 'Pending Receive (In Transit)'}
+          </div>
+          <div className="text-2xl font-display font-bold font-mono-num text-amber-700 mt-1">
+            {metrics.inTransitCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+            {formatBDT(metrics.inTransitValue, language)} awaiting receipt
+          </div>
+        </div>
+
+        <div className="erp-card p-4">
+          <div className="text-xs font-medium text-slate-500">
+            {language === 'bn' ? 'সম্পূর্ণ রিসিভড ট্রান্সফার' : 'Completed Transfers'}
+          </div>
+          <div className="text-2xl font-display font-bold font-mono-num text-emerald-700 mt-1">
+            {metrics.receivedCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+            {formatBDT(metrics.receivedValue, language)} confirmed
+          </div>
+        </div>
+
+        <div className="erp-card p-4">
+          <div className="text-xs font-medium text-slate-500">
+            {language === 'bn' ? 'সক্রিয় লোকেশন' : 'Active Locations'}
+          </div>
+          <div className="text-2xl font-display font-bold font-mono-num text-slate-900 mt-1">
+            {metrics.locationCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 truncate">{locations.join(' · ')}</div>
+        </div>
+
+        <div className="erp-card p-4">
+          <div className="text-xs font-medium text-slate-500">
+            {language === 'bn' ? 'সব লোকেশনে মোট স্টক' : 'Total On-Hand Stock'}
+          </div>
+          <div className="text-2xl font-display font-bold font-mono-num text-slate-900 mt-1">
+            {Number(metrics.totalOnHandUnits.toFixed(2))}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {products.length} {language === 'bn' ? 'টি পণ্য তালিকাভুক্ত' : 'SKUs across locations'}
+          </div>
+        </div>
+      </div>
+
+      {/* Pending Receive Queue */}
+      {pendingTransfers.length > 0 && (
+        <div className="erp-card overflow-hidden border-amber-200 no-print">
+          <div className="erp-card-header bg-amber-50/70 border-amber-200">
+            <div className="flex items-center gap-2">
+              <PackageCheck className="w-4 h-4 text-amber-700" />
+              <h3 className="text-sm font-semibold text-amber-950">
+                {language === 'bn'
+                  ? `রিসিভ করার অপেক্ষায় (${pendingTransfers.length})`
+                  : `Pending Incoming Receive Queue (${pendingTransfers.length})`}
+              </h3>
+            </div>
+            <span className="text-xs text-amber-800">
+              {language === 'bn'
+                ? 'রিসিভ কনফার্ম না করা পর্যন্ত গন্তব্য লোকেশনে পণ্য দেখাবে না'
+                : 'Items remain hidden from destination stock until receipt is confirmed'}
+            </span>
+          </div>
+
+          <div className="divide-y divide-amber-100">
+            {pendingTransfers.map((tr) => (
+              <div
+                key={tr.id}
+                className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-amber-50/30 transition-colors"
+              >
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono-num font-bold text-sm text-slate-900">
+                      {tr.transferNumber}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200 px-2.5 py-0.5 rounded-md">
+                      <span>{tr.fromLocation}</span>
+                      <ArrowRight className="w-3 h-3 text-emerald-700" />
+                      <span className="text-emerald-800">{tr.toLocation}</span>
+                    </span>
+                    {renderStatusBadge(tr.status)}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    <span className="font-medium">
+                      {tr.items.map((i) => `${i.productNameEn} (${i.receivedQty}/${i.sentQty} ${i.unit})`).join(', ')}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Sent by <strong>{tr.sentBy}</strong> on {formatBDDate(tr.date, language)} · Sender Inv:{' '}
+                    <span className="font-mono">{tr.senderInvoiceNo}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setInvoicePreview({ transfer: tr, copy: 'sender' })}
+                    className="erp-btn-secondary py-1.5 px-3 text-xs"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>{language === 'bn' ? 'প্রেরক ইনভয়েস' : 'Sender Invoice'}</span>
+                  </button>
+
+                  {canManageInventory && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => openReceiveModal(tr)}
+                      className="erp-btn-primary py-1.5 px-3.5 text-xs"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>{language === 'bn' ? 'পণ্য রিসিভ করুন' : 'Receive Items'}</span>
+                    </button>
+                  )}
+
+                  {canManageInventory && tr.status === 'in_transit' && (
+                    confirmCancelId === tr.id ? (
+                      <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                        <span className="text-[11px] text-rose-700 font-medium">Return stock?</span>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleCancelTransfer(tr.id)}
+                          className="px-2 py-0.5 text-[11px] font-semibold bg-rose-600 text-white rounded hover:bg-rose-700"
+                        >
+                          Yes
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCancelId(null)}
+                          className="px-2 py-0.5 text-[11px] bg-white border border-slate-200 rounded"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmCancelId(tr.id)}
+                        className="erp-btn-danger py-1.5 px-2.5 text-xs"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Cancel</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Transfer History & Dual Invoice Registry */}
+      <div className="erp-card overflow-hidden no-print">
+        <div className="erp-card-header">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-slate-900">
+              {language === 'bn'
+                ? `ট্রান্সফার ইতিহাস ও ইনভয়েস (${filteredTransfers.length})`
+                : `Transfer History & Dual Invoices (${filteredTransfers.length})`}
+            </h3>
+            <div className="erp-segmented">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'in_transit', label: 'In Transit' },
+                  { id: 'partially_received', label: 'Partial' },
+                  { id: 'received', label: 'Received' },
+                  { id: 'cancelled', label: 'Cancelled' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`erp-segment-btn ${
+                    statusFilter === tab.id ? 'erp-segment-active' : 'erp-segment-idle'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-72 bg-white border border-slate-200 rounded-lg px-3 py-1.5">
+            <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search transfer #, invoice #, item..."
+              className="w-full text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead className="erp-thead">
+              <tr>
+                <th className="erp-th">Transfer & Invoice Refs</th>
+                <th className="erp-th">Route (From → To)</th>
+                <th className="erp-th">Items Sent vs Received</th>
+                <th className="erp-th">Status</th>
+                <th className="erp-th">Sender / Receiver</th>
+                <th className="erp-th text-right">Invoices & Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredTransfers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-xs text-slate-500">
+                    {language === 'bn'
+                      ? 'কোনো লোকেশন ট্রান্সফার পাওয়া যায়নি। "নতুন ট্রান্সফার পাঠান" বাটনে ক্লিক করে শুরু করুন।'
+                      : 'No location transfers yet. Click "New Location Transfer" to move items between locations.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredTransfers.map((tr) => (
+                  <tr key={tr.id} className="hover:bg-slate-50/70 transition-colors align-top">
+                    <td className="erp-td">
+                      <div className="font-mono-num font-semibold text-slate-900 text-xs">
+                        {tr.transferNumber}
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+                        OUT: {tr.senderInvoiceNo}
+                      </div>
+                      <div className="text-[11px] font-mono text-emerald-700">
+                        IN: {tr.receiverInvoiceNo}
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        {formatBDDate(tr.date, language)}
+                      </div>
+                    </td>
+
+                    <td className="erp-td">
+                      <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-800">
+                        <span>{tr.fromLocation}</span>
+                        <ArrowRight className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span className="font-semibold text-emerald-800">{tr.toLocation}</span>
+                      </div>
+                      <div className="text-[11px] font-mono-num text-slate-500 mt-1">
+                        Value: {formatBDT(tr.totalValue, language)}
+                      </div>
+                    </td>
+
+                    <td className="erp-td">
+                      <div className="space-y-1 max-w-xs">
+                        {tr.items.map((item, idx) => (
+                          <div key={idx} className="text-xs flex items-center justify-between gap-2">
+                            <span className="text-slate-800 truncate">{item.productNameEn}</span>
+                            <span className="font-mono-num text-[11px] whitespace-nowrap">
+                              <span className="text-slate-600">Sent {item.sentQty}</span>
+                              {' · '}
+                              <span
+                                className={
+                                  item.receivedQty >= item.sentQty
+                                    ? 'text-emerald-700 font-semibold'
+                                    : item.receivedQty > 0
+                                      ? 'text-amber-700 font-semibold'
+                                      : 'text-slate-400'
+                                }
+                              >
+                                Recv {item.receivedQty} {item.unit}
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </td>
+
+                    <td className="erp-td">{renderStatusBadge(tr.status)}</td>
+
+                    <td className="erp-td text-xs">
+                      <div className="text-slate-800">
+                        <span className="text-slate-400">Sent:</span> {tr.sentBy}
+                      </div>
+                      <div className="text-slate-700 mt-0.5">
+                        <span className="text-slate-400">Recv:</span>{' '}
+                        {tr.receivedBy ? (
+                          <span className="font-medium text-emerald-800">
+                            {tr.receivedBy} ({formatBDDate(tr.receivedDate || tr.date, language)})
+                          </span>
+                        ) : (
+                          <span className="text-amber-700">Pending</span>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="erp-td text-right">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setInvoicePreview({ transfer: tr, copy: 'sender' })}
+                          className="erp-btn-secondary py-1 px-2.5 text-[11px]"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>Sender Inv</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setInvoicePreview({ transfer: tr, copy: 'receiver' })}
+                          className="erp-btn-secondary py-1 px-2.5 text-[11px] text-emerald-800 border-emerald-200 hover:bg-emerald-50"
+                        >
+                          <FileText className="w-3 h-3" />
+                          <span>Receiver Inv</span>
+                        </button>
+                        {canManageInventory &&
+                          (tr.status === 'in_transit' || tr.status === 'partially_received') && (
+                            <button
+                              type="button"
+                              onClick={() => openReceiveModal(tr)}
+                              className="erp-btn-primary py-1 px-2.5 text-[11px]"
+                            >
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>Receive</span>
+                            </button>
+                          )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Location-Wise Live Stock Directory */}
+      <div className="erp-card overflow-hidden no-print">
+        <div className="erp-card-header">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              {locationFilter === 'all'
+                ? language === 'bn'
+                  ? 'লোকেশন-ভিত্তিক লাইভ স্টক তালিকা'
+                  : 'Live Stock by Location'
+                : `${locationFilter} — Stock Directory (${locationStockRows.length})`}
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              {language === 'bn'
+                ? 'ট্রান্সফারকৃত পণ্য রিসিভ না হওয়া পর্যন্ত গন্তব্য লোকেশনে দেখাবে না।'
+                : 'Transferred items deduct from source immediately and appear at destination only after receive.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto max-h-96 overflow-y-auto">
+          <table className="w-full text-left">
+            <thead className="erp-thead">
+              <tr>
+                <th className="erp-th">Product</th>
+                <th className="erp-th">Code</th>
+                <th className="erp-th">Location Stock Breakdown</th>
+                <th className="erp-th text-right">
+                  {locationFilter === 'all' ? 'Total On-Hand' : `Stock at ${locationFilter}`}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {locationStockRows.length === 0 ? (
+                <tr>
+                  <td colSpan={4} className="px-4 py-8 text-center text-xs text-slate-500">
+                    {locationFilter === 'all'
+                      ? 'No products found.'
+                      : `No received stock currently present at ${locationFilter}.`}
+                  </td>
+                </tr>
+              ) : (
+                locationStockRows.map(({ product, locQty, breakdown }) => (
+                  <tr key={product.id} className="hover:bg-slate-50/70 transition-colors">
+                    <td className="erp-td">
+                      <div className="font-medium text-slate-900 text-xs">{product.nameEn}</div>
+                      {product.nameBn && (
+                        <div className="text-[11px] text-slate-500">{product.nameBn}</div>
+                      )}
+                    </td>
+                    <td className="erp-td font-mono-num text-xs text-slate-600">{product.code}</td>
+                    <td className="erp-td">
+                      <div className="flex flex-wrap gap-1.5">
+                        {breakdown.map((entry) => (
+                          <span
+                            key={entry.location}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-mono-num border ${
+                              entry.location === locationFilter
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-semibold'
+                                : 'bg-slate-50 border-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {entry.location}: {entry.qty} {product.baseUnit}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="erp-td text-right font-mono-num font-semibold text-slate-900 text-xs">
+                      {formatStockSummary(
+                        locQty,
+                        product.baseUnit,
+                        getEffectiveUnitConversions(product)
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* ADD LOCATION MODAL */}
+      {showAddLocation && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal-panel max-w-md space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-semibold text-slate-900">
+                {language === 'bn' ? 'নতুন লোকেশন / শাখা যোগ করুন' : 'Add Store / Warehouse Location'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddLocation(false)}
+                className="p-1 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {errorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleAddLocation} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Location / Branch Name
+                </label>
+                <input
+                  type="text"
+                  value={newLocationName}
+                  onChange={(e) => setNewLocationName(e.target.value)}
+                  placeholder="e.g. Branch 2 / Godown / Dhaka Hub"
+                  className="erp-input"
+                  required
+                />
+                <div className="text-[11px] text-slate-500 mt-1">
+                  Existing: {locations.join(', ')}
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddLocation(false)}
+                  className="erp-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy} className="erp-btn-primary">
+                  {busy ? 'Saving...' : 'Add Location'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* NEW LOCATION TRANSFER (DISPATCH) MODAL */}
+      {showCreateModal && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal-panel max-w-4xl space-y-4 my-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {language === 'bn'
+                    ? 'নতুন লোকেশন ট্রান্সফার (ডিসপ্যাচ)'
+                    : 'New Location Transfer (Dispatch Stock)'}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {language === 'bn'
+                    ? 'সাবমিট করার সাথে সাথে প্রেরক লোকেশন থেকে স্টক মাইনাস হবে।'
+                    : 'Transferred items are immediately subtracted from From Location and held in transit until received.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {errorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleDispatchTransfer} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    From Location (Sender −)
+                  </label>
+                  <select
+                    value={fromLocation}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value;
+                      setFromLocation(nextFrom);
+                      if (toLocation === nextFrom) {
+                        setToLocation(locations.find((l) => l !== nextFrom) || '');
+                      }
+                    }}
+                    className="erp-select"
+                    required
+                  >
+                    {locations.map((loc) => (
+                      <option key={loc} value={loc}>
+                        {loc}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-700">
+                      To Location (Receiver)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddLocation(true)}
+                      className="text-[11px] font-medium text-emerald-700 hover:underline"
+                    >
+                      + Add Location
+                    </button>
+                  </div>
+                  <select
+                    value={toLocation}
+                    onChange={(e) => setToLocation(e.target.value)}
+                    className="erp-select"
+                    required
+                  >
+                    <option value="">Select destination location...</option>
+                    {locations
+                      .filter((l) => l !== fromLocation)
+                      .map((loc) => (
+                        <option key={loc} value={loc}>
+                          {loc}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Dispatch Date
+                  </label>
+                  <input
+                    type="date"
+                    value={transferDate}
+                    onChange={(e) => setTransferDate(e.target.value)}
+                    className="erp-input"
+                    required
+                  />
+                </div>
+              </div>
+
+              {locations.length < 2 && (
+                <div className="px-3.5 py-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
+                  <span>
+                    {language === 'bn'
+                      ? 'ট্রান্সফার করতে কমপক্ষে ২টি লোকেশন প্রয়োজন। নতুন একটি লোকেশন যোগ করুন।'
+                      : 'You currently have only 1 location. Add a second location to transfer items.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddLocation(true)}
+                    className="erp-btn-primary py-1 px-3 text-[11px]"
+                  >
+                    + Add 2nd Location
+                  </button>
+                </div>
+              )}
+
+              {/* Line Items */}
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-800">
+                    Transfer Items (Deducted from {fromLocation})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddDraftLine}
+                    className="erp-btn-secondary py-1 px-2.5 text-[11px]"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add Item</span>
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-100">
+                  {draftLines.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">
+                      Click &ldquo;Add Item&rdquo; to select products to transfer.
+                    </div>
+                  ) : (
+                    draftLines.map((line, idx) => {
+                      const prod = products.find((p) => p.id === line.productId);
+                      const convMap = prod ? getEffectiveUnitConversions(prod) : { PCS: 1 };
+                      const availAtFrom = prod
+                        ? getStockAtLocation(prod, fromLocation, locations[0] || 'Main Store')
+                        : 0;
+                      const sendBaseQty = prod
+                        ? convertToBaseQty(Number(line.qty) || 0, line.unit, prod.baseUnit, convMap)
+                        : 0;
+                      const remainingAtFrom = Number((availAtFrom - sendBaseQty).toFixed(4));
+
+                      return (
+                        <div
+                          key={idx}
+                          className="p-3 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                        >
+                          <div className="sm:col-span-5">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Product
+                            </label>
+                            <select
+                              value={line.productId}
+                              onChange={(e) => {
+                                const nextProd = products.find((p) => p.id === e.target.value);
+                                setDraftLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? {
+                                          ...row,
+                                          productId: e.target.value,
+                                          unit: nextProd?.baseUnit || 'PCS',
+                                        }
+                                      : row
+                                  )
+                                );
+                              }}
+                              className="erp-select text-xs"
+                              required
+                            >
+                              {eligibleProducts.map((p) => {
+                                const locAvail = getStockAtLocation(
+                                  p,
+                                  fromLocation,
+                                  locations[0] || 'Main Store'
+                                );
+                                return (
+                                  <option key={p.id} value={p.id}>
+                                    {p.nameEn} ({locAvail} {p.baseUnit} @ {fromLocation})
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Unit
+                            </label>
+                            <select
+                              value={line.unit}
+                              onChange={(e) =>
+                                setDraftLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, unit: e.target.value } : row
+                                  )
+                                )
+                              }
+                              className="erp-select text-xs"
+                            >
+                              {Object.keys(convMap).map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                              Transfer Qty
+                            </label>
+                            <input
+                              type="number"
+                              step="any"
+                              min={0.01}
+                              value={line.qty}
+                              onChange={(e) =>
+                                setDraftLines((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, qty: Number(e.target.value) } : row
+                                  )
+                                )
+                              }
+                              className="erp-input text-xs font-mono-num"
+                              required
+                            />
+                          </div>
+
+                          <div className="sm:col-span-2 text-[11px] font-mono-num pb-1.5">
+                            <div className="text-slate-500">
+                              Avail: {availAtFrom} {prod?.baseUnit}
+                            </div>
+                            <div
+                              className={
+                                remainingAtFrom < 0
+                                  ? 'text-rose-600 font-semibold'
+                                  : 'text-emerald-700 font-semibold'
+                              }
+                            >
+                              After: {remainingAtFrom} {prod?.baseUnit}
+                            </div>
+                          </div>
+
+                          <div className="sm:col-span-1 flex justify-end pb-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftLines((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="p-1.5 text-rose-600 border border-slate-200 rounded-md hover:bg-rose-50"
+                              title="Remove line"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Sender / Dispatch Note
+                  </label>
+                  <input
+                    type="text"
+                    value={senderNote}
+                    onChange={(e) => setSenderNote(e.target.value)}
+                    placeholder="Driver / courier / seal note..."
+                    className="erp-input"
+                  />
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 pt-4">
+                  <input
+                    type="checkbox"
+                    checked={openSenderInvoiceOnDispatch}
+                    onChange={(e) => setOpenSenderInvoiceOnDispatch(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-700"
+                  />
+                  <span>Open Sender Dispatch Invoice automatically after sending</span>
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="erp-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={busy || !toLocation || draftLines.length === 0}
+                  className="erp-btn-primary"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {busy
+                      ? 'Dispatching...'
+                      : language === 'bn'
+                        ? 'ট্রান্সফার কনফার্ম ও বিয়োগ করুন'
+                        : 'Dispatch Transfer (Deduct Sender)'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* RECEIVE ITEMS MODAL */}
+      {receiveTarget && (
+        <div className="erp-modal-overlay">
+          <div className="erp-modal-panel max-w-3xl space-y-4 my-6">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  {language === 'bn'
+                    ? `ট্রান্সফার রিসিভ কনফার্মেশন · ${receiveTarget.transferNumber}`
+                    : `Confirm Transfer Receipt · ${receiveTarget.transferNumber}`}
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {receiveTarget.fromLocation} → <strong>{receiveTarget.toLocation}</strong> · Sent by{' '}
+                  {receiveTarget.sentBy} on {formatBDDate(receiveTarget.date, language)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiveTarget(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {errorMsg && (
+              <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                {errorMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmReceive} className="space-y-4">
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-left">
+                  <thead className="erp-thead">
+                    <tr>
+                      <th className="erp-th">Product</th>
+                      <th className="erp-th text-right">Sent Qty</th>
+                      <th className="erp-th text-right">Already Received</th>
+                      <th className="erp-th text-right">Total Received Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {receiveTarget.items.map((item) => {
+                      const val = receiveQtys[item.productId] ?? item.sentQty;
+                      return (
+                        <tr key={item.productId}>
+                          <td className="erp-td">
+                            <div className="font-medium text-slate-900 text-xs">
+                              {item.productNameEn}
+                            </div>
+                            <div className="text-[11px] font-mono text-slate-400">
+                              {item.productCode}
+                            </div>
+                          </td>
+                          <td className="erp-td text-right font-mono-num text-xs text-slate-700">
+                            {item.sentQty} {item.unit}
+                          </td>
+                          <td className="erp-td text-right font-mono-num text-xs text-slate-500">
+                            {item.receivedQty} {item.unit}
+                          </td>
+                          <td className="erp-td text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <input
+                                type="number"
+                                step="any"
+                                min={item.receivedQty}
+                                max={item.sentQty}
+                                value={val}
+                                onChange={(e) =>
+                                  setReceiveQtys((prev) => ({
+                                    ...prev,
+                                    [item.productId]: Number(e.target.value),
+                                  }))
+                                }
+                                className="erp-input w-24 text-right text-xs font-mono-num"
+                                required
+                              />
+                              <span className="text-xs text-slate-500">{item.unit}</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Receiver Note / Condition
+                  </label>
+                  <input
+                    type="text"
+                    value={receiverNote}
+                    onChange={(e) => setReceiverNote(e.target.value)}
+                    placeholder="Checked & placed in destination stock..."
+                    className="erp-input"
+                  />
+                </div>
+
+                <label className="inline-flex items-center gap-2 text-xs text-slate-700 pt-4">
+                  <input
+                    type="checkbox"
+                    checked={openReceiverInvoiceOnConfirm}
+                    onChange={(e) => setOpenReceiverInvoiceOnConfirm(e.target.checked)}
+                    className="rounded border-slate-300 text-emerald-700"
+                  />
+                  <span>Open Receiver Invoice automatically after confirmation</span>
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setReceiveTarget(null)}
+                  className="erp-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button type="submit" disabled={busy} className="erp-btn-primary">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {busy
+                      ? 'Confirming...'
+                      : language === 'bn'
+                        ? `রিসিভ কনফার্ম ও ${receiveTarget.toLocation}-এ যোগ করুন`
+                        : `Confirm Receive into ${receiveTarget.toLocation}`}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DUAL COPY INVOICE MODAL */}
+      {invoicePreview && (
+        <TransferDocumentInvoice
+          transfer={invoicePreview.transfer}
+          shop={shop}
+          initialCopy={invoicePreview.copy}
+          initialLang={language}
+          onClose={() => setInvoicePreview(null)}
+        />
+      )}
+    </div>
+  );
+};

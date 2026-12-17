@@ -1,0 +1,680 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  BarChart3,
+  Bell,
+  Boxes,
+  Calculator,
+  ClipboardList,
+  Database,
+  FileText,
+  FlaskConical,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Package,
+  PackageCheck,
+  Receipt,
+  Search,
+  Settings,
+  ShoppingBag,
+  ShoppingCart,
+  Truck,
+  Users,
+  X,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { t } from '../lib/i18n';
+import { hasPermission } from '../lib/permissions';
+import { isShopModuleEnabled } from '../lib/shopModules';
+import { seedFullWorkflowDemoData } from '../lib/workflowDemoSeed';
+import { PermissionKey } from '../types';
+import { CustomersAndSms } from './shop/CustomersAndSms';
+import { FinanceAndReports } from './shop/FinanceAndReports';
+import { GoodsReceiptQueue } from './shop/GoodsReceiptQueue';
+import { HrAndSettings } from './shop/HrAndSettings';
+import { HrHub } from './shop/HrHub';
+import { InventoryHub } from './shop/InventoryHub';
+import { PosAndInvoices } from './shop/PosAndInvoices';
+import { ProductsAndInventory } from './shop/ProductsAndInventory';
+import { PurchasesAndSuppliers } from './shop/PurchasesAndSuppliers';
+import { ShopOverview } from './shop/ShopOverview';
+
+export const ShopDashboard: React.FC = () => {
+  const {
+    firebaseUser,
+    activeShopData,
+    session,
+    setSession,
+    language,
+    setLanguage,
+    disconnectAccount,
+    refreshActiveShop,
+  } = useApp();
+  const [activeNav, setActiveNav] = useState('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [menuSearch, setMenuSearch] = useState('');
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const autoSeededShopRef = useRef<string | null>(null);
+
+  const navItems: {
+    id: string;
+    moduleKey?: string;
+    label: string;
+    icon: React.ReactNode;
+    group: string;
+    perm?: PermissionKey;
+  }[] = useMemo(
+    () => [
+      {
+        id: 'overview',
+        label: t(language, 'overview'),
+        icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'মূল ড্যাশবোর্ড ও সেলস' : 'Core & Sales',
+      },
+      {
+        id: 'pos',
+        label: t(language, 'pos'),
+        icon: <ShoppingCart className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'মূল ড্যাশবোর্ড ও সেলস' : 'Core & Sales',
+        perm: 'pos.create',
+      },
+      {
+        id: 'invoices',
+        label: t(language, 'invoices'),
+        icon: <Receipt className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'মূল ড্যাশবোর্ড ও সেলস' : 'Core & Sales',
+        perm: 'invoices.view',
+      },
+      {
+        id: 'products',
+        label: t(language, 'products'),
+        icon: <Package className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'পণ্য ও গুদাম ব্যবস্থাপনা' : 'Catalog & Warehouse',
+        perm: 'products.manage',
+      },
+      {
+        id: 'inventory',
+        label: t(language, 'inventory'),
+        icon: <Boxes className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'পণ্য ও গুদাম ব্যবস্থাপনা' : 'Catalog & Warehouse',
+        perm: 'inventory.manage',
+      },
+      {
+        id: 'transfers',
+        label: t(language, 'transfers'),
+        icon: <ArrowLeftRight className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'পণ্য ও গুদাম ব্যবস্থাপনা' : 'Catalog & Warehouse',
+        perm: 'inventory.manage',
+      },
+      {
+        id: 'prn',
+        label: t(language, 'prnNav'),
+        icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রয়, জিআরএন ও ট্রান্সফার' : 'Procurement & Ops',
+        perm: 'purchases.manage',
+      },
+      {
+        id: 'po',
+        label: t(language, 'poNav'),
+        icon: <FileText className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রয়, জিআরএন ও ট্রান্সফার' : 'Procurement & Ops',
+        perm: 'purchases.manage',
+      },
+      {
+        id: 'gr',
+        label: t(language, 'grNav'),
+        icon: <PackageCheck className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রয়, জিআরএন ও ট্রান্সফার' : 'Procurement & Ops',
+        perm: 'purchases.manage',
+      },
+      {
+        id: 'purchases',
+        label: t(language, 'purchases'),
+        icon: <ShoppingBag className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রয়, জিআরএন ও ট্রান্সফার' : 'Procurement & Ops',
+        perm: 'purchases.manage',
+      },
+      {
+        id: 'suppliers',
+        label: t(language, 'suppliers'),
+        icon: <Truck className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রয়, জিআরএন ও ট্রান্সফার' : 'Procurement & Ops',
+        perm: 'suppliers.manage',
+      },
+      {
+        id: 'customers',
+        label: t(language, 'customers'),
+        icon: <Users className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রেতা ও হিসাব' : 'Customers & Finance',
+        perm: 'customers.manage',
+      },
+      {
+        id: 'sms',
+        label: t(language, 'sms'),
+        icon: <MessageSquare className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রেতা ও হিসাব' : 'Customers & Finance',
+        perm: 'sms.send',
+      },
+      {
+        id: 'profit',
+        label: t(language, 'profitLoss'),
+        icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রেতা ও হিসাব' : 'Customers & Finance',
+        perm: 'profit.view',
+      },
+      {
+        id: 'expenses',
+        label: t(language, 'expenses'),
+        icon: <FileText className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রেতা ও হিসাব' : 'Customers & Finance',
+        perm: 'expenses.manage',
+      },
+      {
+        id: 'accounts',
+        label: t(language, 'accounts'),
+        icon: <Calculator className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রেতা ও হিসাব' : 'Customers & Finance',
+        perm: 'accounts.manage',
+      },
+      {
+        id: 'reports',
+        label: t(language, 'reports'),
+        icon: <BarChart3 className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'ক্রেতা ও হিসাব' : 'Customers & Finance',
+        perm: 'reports.view',
+      },
+      {
+        id: 'hr',
+        label: t(language, 'hr'),
+        icon: <Users className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'টিম ও সেটিংস' : 'Team & Setup',
+        perm: 'hr.manage',
+      },
+      {
+        id: 'settings',
+        label: t(language, 'settings'),
+        icon: <Settings className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'টিম ও সেটিংস' : 'Team & Setup',
+        perm: 'settings.manage',
+      },
+    ],
+    [language]
+  );
+
+  useEffect(() => {
+    if (!activeShopData || !session) return;
+    const targetShop = activeShopData.shop;
+    if (session.portal === 'shop' && session.shopId && targetShop.id !== session.shopId) return;
+    const flagKey = `dokanos_wf_demo_v1_${targetShop.id}`;
+    if (autoSeededShopRef.current === targetShop.id || localStorage.getItem(flagKey)) return;
+    const hasWorkflowDocs = (activeShopData.purchases || []).length > 0;
+    autoSeededShopRef.current = targetShop.id;
+    localStorage.setItem(flagKey, '1');
+    if (hasWorkflowDocs) return;
+    void seedFullWorkflowDemoData({
+      shop: targetShop,
+      existingProducts: activeShopData.products || [],
+      existingSuppliers: activeShopData.suppliers || [],
+      existingPurchases: activeShopData.purchases || [],
+      existingTransfers: activeShopData.locationTransfers || [],
+      existingHrRecords: activeShopData.hrRecords || [],
+      actorName: session.actorName,
+      actorRole: session.role,
+    }).then(() => refreshActiveShop());
+  }, [activeShopData, session, refreshActiveShop]);
+
+  const handleLoadAllDemoData = async () => {
+    if (!activeShopData || !session || seedingDemo) return;
+    setSeedingDemo(true);
+    try {
+      await seedFullWorkflowDemoData({
+        shop: activeShopData.shop,
+        existingProducts: activeShopData.products || [],
+        existingSuppliers: activeShopData.suppliers || [],
+        existingPurchases: activeShopData.purchases || [],
+        existingTransfers: activeShopData.locationTransfers || [],
+        existingHrRecords: activeShopData.hrRecords || [],
+        actorName: session.actorName,
+        actorRole: session.role,
+      });
+      await refreshActiveShop();
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
+
+  if (!activeShopData || !session) return null;
+  if (session.portal === 'shop' && session.shopId && activeShopData.shop.id !== session.shopId) {
+    return null;
+  }
+  const { shop, notifications, locationTransfers, purchases } = activeShopData;
+  const unreadCount = notifications.filter((n) => !n.read).length;
+  const pendingTransferCount = (locationTransfers || []).filter(
+    (tr) => tr.status === 'in_transit' || tr.status === 'partially_received'
+  ).length;
+  const openPrnCount = (purchases || []).filter(
+    (p) =>
+      (p.type === 'PR' || p.type === 'PR_CASH') &&
+      (p.status === 'requisition' || p.status === 'approved')
+  ).length;
+  const openPoCount = (purchases || []).filter(
+    (p) =>
+      p.type === 'PO' &&
+      (p.status === 'ordered' || p.status === 'partially_received')
+  ).length;
+
+  const visibleNav = navItems.filter(
+    (item) =>
+      isShopModuleEnabled(shop, item.moduleKey || item.id) &&
+      (!item.perm || session.role === 'Shop Owner' || hasPermission(session.permissions, item.perm))
+  );
+
+  const filteredNav = menuSearch.trim()
+    ? visibleNav.filter(
+        (item) =>
+          item.label.toLowerCase().includes(menuSearch.trim().toLowerCase()) ||
+          item.group.toLowerCase().includes(menuSearch.trim().toLowerCase())
+      )
+    : visibleNav;
+
+  const canAccessActiveNav =
+    activeNav === 'notifications' || visibleNav.some((item) => item.id === activeNav);
+  const effectiveNav = canAccessActiveNav ? activeNav : 'overview';
+
+  const currentNavLabel =
+    effectiveNav === 'notifications'
+      ? language === 'bn'
+        ? 'নোটিফিকেশন'
+        : 'Notifications'
+      : visibleNav.find((n) => n.id === effectiveNav)?.label || t(language, 'overview');
+
+  const renderModule = () => {
+    switch (effectiveNav) {
+      case 'overview':
+        return <ShopOverview onNavigate={setActiveNav} />;
+      case 'pos':
+        return <PosAndInvoices key="pos" initialSubTab="pos" />;
+      case 'invoices':
+        return <PosAndInvoices key="invoices" initialSubTab="invoices" />;
+      case 'products':
+        return <ProductsAndInventory key="products" initialSubTab="products" />;
+      case 'inventory':
+        return <InventoryHub key="inventory" onNavigate={setActiveNav} />;
+      case 'transfers':
+        return <ProductsAndInventory key="transfers" initialSubTab="transfers" />;
+      case 'prn':
+        return <PurchasesAndSuppliers key="prn" initialSubTab="purchases" initialTypeFilter="PRN_ALL" />;
+      case 'po':
+        return <PurchasesAndSuppliers key="po" initialSubTab="purchases" initialTypeFilter="PO" />;
+      case 'gr':
+        return <GoodsReceiptQueue key="gr" />;
+      case 'purchases':
+        return <PurchasesAndSuppliers key="purchases" initialSubTab="purchases" initialTypeFilter="ALL" />;
+      case 'suppliers':
+        return <PurchasesAndSuppliers key="suppliers" initialSubTab="suppliers" />;
+      case 'customers':
+        return <CustomersAndSms key="customers" initialSubTab="customers" />;
+      case 'sms':
+        return <CustomersAndSms key="sms" initialSubTab="sms" />;
+      case 'profit':
+        return <FinanceAndReports key="profit" initialSubTab="profit" />;
+      case 'expenses':
+        return <FinanceAndReports key="expenses" initialSubTab="expenses" />;
+      case 'accounts':
+        return <FinanceAndReports key="accounts" initialSubTab="accounts" />;
+      case 'reports':
+        return <FinanceAndReports key="reports" initialSubTab="reports" />;
+      case 'hr':
+        return <HrHub key="hr" />;
+      case 'notifications':
+        return <HrAndSettings key="notifications" initialSubTab="notifications" />;
+      case 'settings':
+        return <HrAndSettings key="settings" initialSubTab="settings" />;
+      default:
+        return <ShopOverview onNavigate={setActiveNav} />;
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-[1px] lg:hidden no-print"
+        />
+      )}
+
+      {/* Executive Modern Sidebar */}
+      <aside
+        className={`${
+          mobileMenuOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'
+        } lg:sticky lg:top-0 lg:h-screen lg:flex w-[268px] bg-slate-950 text-slate-100 border-r border-slate-800/80 flex-col shrink-0 shadow-xl lg:shadow-none no-print`}
+      >
+        {/* Shop Identity Header Card */}
+        <div className="p-3.5 border-b border-white/[0.07] shrink-0">
+          <div className="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={shop.logoUrl || '/src/assets/images/default_shop_emblem_1796679892064.jpg'}
+                alt={shop.name}
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-lg object-cover ring-1 ring-emerald-500/40 shrink-0"
+              />
+              <div className="min-w-0">
+                <div className="font-display font-bold text-[13px] text-white truncate leading-tight">
+                  {shop.name}
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 text-[10px] font-mono text-emerald-400 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="truncate">{shop.shopCode}</span>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-slate-400 truncate">{shop.shopModel || 'Full ERP'}</span>
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              className="lg:hidden p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              aria-label="Close navigation"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Quick Menu Search */}
+          <div className="mt-2.5 flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/[0.07] focus-within:border-emerald-500/50 focus-within:bg-white/[0.06] transition-colors">
+            <Search className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+            <input
+              type="text"
+              value={menuSearch}
+              onChange={(e) => setMenuSearch(e.target.value)}
+              placeholder={language === 'bn' ? 'মেনু খুঁজুন...' : 'Quick find menu...'}
+              className="w-full bg-transparent text-[11px] text-slate-200 placeholder:text-slate-500 focus:outline-none"
+            />
+            {menuSearch && (
+              <button
+                type="button"
+                onClick={() => setMenuSearch('')}
+                className="text-slate-500 hover:text-slate-300"
+                aria-label="Clear search"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="px-2.5 py-2 flex-1 overflow-y-auto space-y-0.5">
+          {filteredNav.length === 0 ? (
+            <div className="px-3 py-6 text-center text-[11px] text-slate-500">
+              {language === 'bn' ? 'কোনো মেনু পাওয়া যায়নি' : 'No matching menu items'}
+            </div>
+          ) : (
+            filteredNav.map((item, idx) => {
+              const showGroupHeader =
+                !menuSearch.trim() && (idx === 0 || filteredNav[idx - 1].group !== item.group);
+              const isActive = effectiveNav === item.id;
+              return (
+                <React.Fragment key={item.id}>
+                  {showGroupHeader && (
+                    <div
+                      className={`px-3 text-[10px] font-semibold uppercase tracking-wider text-slate-500 ${
+                        idx === 0 ? 'pt-1.5 pb-1' : 'pt-4 pb-1'
+                      }`}
+                    >
+                      {item.group}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveNav(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`group relative w-full flex items-center justify-between gap-2 px-2 py-1.5 text-[12.5px] font-medium rounded-xl transition-all duration-150 whitespace-nowrap ${
+                      isActive
+                        ? 'bg-emerald-500/15 text-emerald-300 font-semibold border border-emerald-500/25 shadow-xs'
+                        : 'text-slate-300 border border-transparent hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 rounded-r-full bg-emerald-400"
+                      />
+                    )}
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                          isActive
+                            ? 'bg-emerald-500/25 text-emerald-300'
+                            : 'bg-white/[0.04] text-slate-400 group-hover:bg-white/[0.08] group-hover:text-slate-100'
+                        }`}
+                      >
+                        {item.icon}
+                      </span>
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {item.id === 'transfers' && pendingTransferCount > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-amber-400 text-slate-950 shrink-0">
+                        {pendingTransferCount}
+                      </span>
+                    )}
+                    {item.id === 'prn' && openPrnCount > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-sky-400 text-slate-950 shrink-0">
+                        {openPrnCount}
+                      </span>
+                    )}
+                    {item.id === 'po' && openPoCount > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-indigo-400 text-white shrink-0">
+                        {openPoCount}
+                      </span>
+                    )}
+                  </button>
+                </React.Fragment>
+              );
+            })
+          )}
+        </nav>
+
+        {/* User Profile & Actions Footer */}
+        <div className="p-3 border-t border-white/[0.07] space-y-2 shrink-0 bg-slate-950/90">
+          <div className="p-2 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
+              {(session.actorName || 'U').slice(0, 1).toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-semibold text-white truncate">{session.actorName}</div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {session.role} · <span className="font-mono text-slate-500">{session.actorUsername}</span>
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setSession(null);
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-200 bg-rose-500/10 border border-rose-500/25 hover:bg-rose-600 hover:text-white hover:border-rose-600 rounded-xl transition-all whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{t(language, 'logout')}</span>
+          </button>
+          {firebaseUser && (
+            <button
+              type="button"
+              onClick={() => disconnectAccount()}
+              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-400 hover:text-slate-200 hover:bg-white/[0.06] rounded-lg transition-colors"
+            >
+              Switch Google Account
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Main Workspace */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {session.isDemo && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 py-2 text-xs text-amber-900 flex items-center gap-2 no-print">
+            <FlaskConical className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>{t(language, 'demoBanner')}</span>
+          </div>
+        )}
+
+        {/* Single-Row Top Bar */}
+        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="lg:hidden p-2 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50"
+              aria-label="Open navigation"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-[11px] text-slate-500 truncate">
+                {shop.name} <span aria-hidden="true">/</span> {currentNavLabel}
+              </div>
+              <h1 className="text-base sm:text-lg font-display font-bold text-slate-900 truncate tracking-tight">
+                {currentNavLabel}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleLoadAllDemoData}
+              disabled={seedingDemo}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg transition-colors whitespace-nowrap"
+              title={
+                language === 'bn'
+                  ? 'PRN, PO, GRN, ট্রান্সফার ও HR এর জন্য ডেমো ডাটা লোড করুন'
+                  : 'Load demo data for PRN, PO, GRN, Transfers & HR'
+              }
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>
+                {seedingDemo
+                  ? language === 'bn'
+                    ? 'লোড হচ্ছে...'
+                    : 'Loading...'
+                  : language === 'bn'
+                    ? 'ডেমো ডাটা'
+                    : 'Demo Data'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveNav('notifications')}
+              className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium border rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                activeNav === 'notifications'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+              title={language === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span className="font-mono-num">{unreadCount}</span>
+            </button>
+
+            <div className="erp-segmented">
+              <button
+                type="button"
+                onClick={() => setLanguage('en')}
+                className={`px-2 sm:px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap ${
+                  language === 'en' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLanguage('bn')}
+                className={`px-2 sm:px-2.5 py-1 text-xs rounded-md transition-colors whitespace-nowrap ${
+                  language === 'bn' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                বাংলা
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setSession(null);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+              title={t(language, 'logout')}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>{t(language, 'logout')}</span>
+            </button>
+          </div>
+        </header>
+
+        <main className="p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 max-w-[1400px] w-full mx-auto flex-1">
+          {renderModule()}
+        </main>
+
+        {/* Mobile Bottom Quick Action Bar with Logout */}
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-20 bg-white/95 backdrop-blur-xs border-t border-slate-200 px-3 py-2 flex items-center justify-around gap-1 no-print">
+          <button
+            type="button"
+            onClick={() => setActiveNav('overview')}
+            className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
+              activeNav === 'overview' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+            }`}
+          >
+            <LayoutDashboard className="w-4 h-4 mb-0.5" />
+            <span>{language === 'bn' ? 'হোম' : 'Home'}</span>
+          </button>
+          {isShopModuleEnabled(shop, 'pos') && (
+            <button
+              type="button"
+              onClick={() => setActiveNav('pos')}
+              className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
+                effectiveNav === 'pos' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+              }`}
+            >
+              <ShoppingCart className="w-4 h-4 mb-0.5" />
+              <span>POS</span>
+            </button>
+          )}
+          {isShopModuleEnabled(shop, 'invoices') && (
+            <button
+              type="button"
+              onClick={() => setActiveNav('invoices')}
+              className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
+                effectiveNav === 'invoices' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+              }`}
+            >
+              <Receipt className="w-4 h-4 mb-0.5" />
+              <span>{language === 'bn' ? 'ইনভয়েস' : 'Invoices'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setSession(null);
+            }}
+            className="flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
+          >
+            <LogOut className="w-4 h-4 mb-0.5" />
+            <span>{t(language, 'logout')}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

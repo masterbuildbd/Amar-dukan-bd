@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isDeveloper() {
+      return isSignedIn() && request.auth.token.email == 'foysolahmed1797@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function shopExists(shopId) {
+      return exists(/databases/$(database)/documents/shops/$(shopId));
+    }
+
+    function shopDoc(shopId) {
+      return get(/databases/$(database)/documents/shops/$(shopId)).data;
+    }
+
+    function isShopOwnerOnly(shopId) {
+      return isDeveloper()
+        || (isSignedIn() && shopExists(shopId) && shopDoc(shopId).ownerUid == request.auth.uid);
+    }
+
+    function isActiveShopStaff(shopId) {
+      return isSignedIn()
+        && shopExists(shopId)
+        && shopDoc(shopId).status == 'active'
+        && exists(/databases/$(database)/documents/shops/$(shopId)/staff/$(request.auth.uid))
+        && get(/databases/$(database)/documents/shops/$(shopId)/staff/$(request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/shops/$(shopId)/staff/$(request.auth.uid)).data.shopId == shopId;
+    }
+
+    function isShopAuthorized(shopId) {
+      return isShopOwnerOnly(shopId) || isActiveShopStaff(shopId);
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll(['platformName', 'developerEmail', 'developerUsername'])
+        && data.keys().hasOnly([
+          'id', 'platformName', 'developerName', 'developerEmail', 'developerUsername',
+          'developerPasswordHash', 'supportMobile', 'defaultDemoHours',
+          'lastBackupAt', 'notificationsEnabled', 'updatedAt', 'createdAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && data.platformName is string && data.platformName.size() >= 1 && data.platformName.size() <= 120
+        && data.developerEmail is string && data.developerEmail.size() >= 3 && data.developerEmail.size() <= 160
+        && data.developerUsername is string && data.developerUsername.size() >= 2 && data.developerUsername.size() <= 64
+        && (!('developerName' in data) || (data.developerName is string && data.developerName.size() <= 120))
+        && (!('developerPasswordHash' in data) || (data.developerPasswordHash is string && data.developerPasswordHash.size() <= 256))
+        && (!('supportMobile' in data) || (data.supportMobile is string && data.supportMobile.size() <= 32))
+        && (!('defaultDemoHours' in data) || (data.defaultDemoHours is number && data.defaultDemoHours >= 1 && data.defaultDemoHours <= 720))
+        && (!('lastBackupAt' in data) || (data.lastBackupAt is string && data.lastBackupAt.size() <= 64))
+        && (!('notificationsEnabled' in data) || (data.notificationsEnabled is bool))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidPlatformUser(data) {
+      return data.keys().hasAll(['name', 'username', 'role', 'status'])
+        && data.keys().hasOnly([
+          'id', 'name', 'username', 'passwordHash', 'mobile', 'email',
+          'role', 'permissions', 'assignedShopIds', 'status', 'createdAt', 'updatedAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.role in ['Platform Manager', 'Platform HR']
+        && data.status in ['active', 'inactive']
+        && (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256))
+        && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 32))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('permissions' in data) || (data.permissions is list && data.permissions.size() <= 20))
+        && (!('assignedShopIds' in data) || data.assignedShopIds == 'ALL' || (data.assignedShopIds is list && data.assignedShopIds.size() <= 200))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidPlatformNotification(data) {
+      return data.keys().hasAll(['actorName', 'actorUsername', 'module', 'action', 'severity', 'read'])
+        && data.keys().hasOnly([
+          'id', 'actorName', 'actorUsername', 'actorRole', 'shopId', 'shopCode',
+          'shopName', 'module', 'action', 'details', 'changes', 'severity', 'read', 'createdAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+        && data.actorUsername is string && data.actorUsername.size() >= 1 && data.actorUsername.size() <= 64
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 64
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.severity in ['info', 'warning', 'critical']
+        && data.read is bool
+        && (!('actorRole' in data) || (data.actorRole is string && data.actorRole.size() <= 64))
+        && (!('shopId' in data) || isValidId(data.shopId))
+        && (!('shopCode' in data) || (data.shopCode is string && data.shopCode.size() <= 32))
+        && (!('shopName' in data) || (data.shopName is string && data.shopName.size() <= 160))
+        && (!('details' in data) || (data.details is string && data.details.size() <= 600))
+        && (!('changes' in data) || (data.changes is list && data.changes.size() <= 30))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64));
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['shopId', 'shopName', 'plan', 'amount', 'startDate', 'endDate', 'status'])
+        && data.keys().hasOnly([
+          'id', 'shopId', 'shopName', 'plan', 'amount', 'startDate', 'endDate',
+          'status', 'paymentMethod', 'note', 'createdAt', 'updatedAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && isValidId(data.shopId)
+        && data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 160
+        && data.plan is string && data.plan.size() >= 1 && data.plan.size() <= 64
+        && data.amount is number && data.amount >= 0
+        && data.startDate is string && data.startDate.size() <= 32
+        && data.endDate is string && data.endDate.size() <= 32
+        && data.status in ['active', 'expired', 'suspended']
+        && (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 64))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidProductPermissionsMap(perms) {
+      return perms is map
+        && perms.keys().hasAll(['canAdd', 'canEdit', 'canDelete'])
+        && perms.keys().hasOnly(['canAdd', 'canEdit', 'canDelete'])
+        && perms.canAdd is bool
+        && perms.canEdit is bool
+        && perms.canDelete is bool;
+    }
+
+    function isValidShop(data) {
+      return data.keys().hasAll(['shopCode', 'name', 'ownerName', 'ownerUid', 'username', 'status', 'isDemo'])
+        && data.keys().hasOnly([
+          'id', 'shopCode', 'name', 'ownerName', 'ownerUid', 'ownerEmail',
+          'mobile', 'whatsapp', 'email', 'address', 'description',
+          'openingHours', 'logoUrl', 'username', 'passwordHash', 'status',
+          'isDemo', 'demoExpiresAt', 'subscriptionStart', 'subscriptionEnd',
+          'subscriptionStatus', 'subscriptionPlan', 'shopModel', 'businessType',
+          'enabledModules', 'productPermissions', 'invoicePrefix', 'invoiceCounter',
+          'invoiceHeader', 'invoiceFooter', 'invoiceSignature', 'invoiceTemplate',
+          'currency', 'defaultLanguage', 'customProductFields', 'customCustomerFields',
+          'customSupplierFields', 'customEmployeeFields', 'customExpenseCategories',
+          'customUnits', 'warehouses', 'totalSalesAmount', 'totalOrdersCount',
+          'lowStockThresholdDefault', 'smsAutoSchedule', 'createdAt', 'updatedAt'
+        ])
+        && (!('id' in data) || isValidId(data.id))
+        && data.shopCode is string && data.shopCode.size() >= 2 && data.shopCode.size() <= 32 && data.shopCode.matches('^[A-Z0-9_\\-]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.status in ['active', 'inactive', 'suspended']
+        && data.isDemo is bool
+        && (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 160))
+        && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 32))
+        && (!('whatsapp' in data) || (data.whatsapp is string && data.whatsapp.size() <= 32))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 600))
+        && (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 120))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 160000))
+        && (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256))
+        && (!('demoExpiresAt' in data) || data.demoExpiresAt == null || data.demoExpiresAt is number)
+        && (!('subscriptionStart' in data) || (data.subscriptionStart is string && data.subscriptionStart.size() <= 32))
+        && (!('subscriptionEnd' in data) || (data.subscriptionEnd is string && data.subscriptionEnd.size() <= 32))
+        && (!('subscriptionStatus' in data) || data.subscriptionStatus in ['active', 'expired', 'suspended'])
+        && (!('subscriptionPlan' in data) || (data.subscriptionPlan is string && data.subscriptionPlan.size() <= 64))
+        && (!('shopModel' in data) || data.shopModel in ['Full ERP', 'Retail Mart', 'Wholesale & Bag', 'Grocery & Spice', 'HR & Finance', 'Custom'])
+        && (!('businessType' in data) || data.businessType in ['mudi_dokan', 'cosmetics', 'garments', 'mobile_shop', 'electric_shop', 'pharmacy', 'restaurant_kitchen'])
+        && (!('enabledModules' in data) || (data.enabledModules is list && data.enabledModules.size() <= 20))
+        && (!('productPermissions' in data) || isValidProductPermissionsMap(data.productPermissions))
+        && (!('invoicePrefix' in data) || (data.invoicePrefix is string && data.invoicePrefix.size() <= 32))
+        && (!('invoiceCounter' in data) || (data.invoiceCounter is number && data.invoiceCounter >= 0))
+        && (!('invoiceHeader' in data) || (data.invoiceHeader is string && data.invoiceHeader.size() <= 300))
+        && (!('invoiceFooter' in data) || (data.invoiceFooter is string && data.invoiceFooter.size() <= 300))
+        && (!('invoiceSignature' in data) || (data.invoiceSignature is string && data.invoiceSignature.size() <= 120))
+        && (!('invoiceTemplate' in data) || data.invoiceTemplate in ['classic', 'modern', 'thermal'])
+        && (!('currency' in data) || (data.currency is string && data.currency.size() <= 12))
+        && (!('defaultLanguage' in data) || data.defaultLanguage in ['en', 'bn'])
+        && (!('customProductFields' in data) || (data.customProductFields is list && data.customProductFields.size() <= 20))
+        && (!('customCustomerFields' in data) || (data.customCustomerFields is list && data.customCustomerFields.size() <= 20))
+        && (!('customSupplierFields' in data) || (data.customSupplierFields is list && data.customSupplierFields.size() <= 20))
+        && (!('customEmployeeFields' in data) || (data.customEmployeeFields is list && data.customEmployeeFields.size() <= 20))
+        && (!('customExpenseCategories' in data) || (data.customExpenseCategories is list && data.customExpenseCategories.size() <= 30))
+        && (!('customUnits' in data) || (data.customUnits is list && data.customUnits.size() <= 30))
+        && (!('warehouses' in data) || (data.warehouses is list && data.warehouses.size() <= 20))
+        && (!('totalSalesAmount' in data) || (data.totalSalesAmount is number && data.totalSalesAmount >= 0))
+        && (!('totalOrdersCount' in data) || (data.totalOrdersCount is number && data.totalOrdersCount >= 0))
+        && (!('lowStockThresholdDefault' in data) || (data.lowStockThresholdDefault is number && data.lowStockThresholdDefault >= 0))
+        && (!('smsAutoSchedule' in data) || data.smsAutoSchedule is bool)
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidShopRecord(data, shopId) {
+      return data.keys().hasAll(['shopId'])
+        && data.shopId is string
+        && data.shopId == shopId
+        && isValidId(data.shopId)
+        && (!('id' in data) || isValidId(data.id))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidStaffMember(data, shopId) {
+      return isValidShopRecord(data, shopId)
+        && data.keys().hasAll(['name', 'username', 'role', 'status', 'permissions'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 64
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 64
+        && data.status in ['active', 'inactive']
+        && data.permissions is list && data.permissions.size() <= 30
+        && (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 256))
+        && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 32))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160));
+    }
+
+    match /platformConfig/{configId} {
+      allow get: if isValidId(configId) && isDeveloper();
+      allow list: if isDeveloper();
+      allow create: if isValidId(configId) && isValidPlatformConfig(incoming()) && isDeveloper();
+      allow update: if isValidId(configId) && isValidPlatformConfig(incoming()) && isDeveloper();
+      allow delete: if false;
+    }
+
+    match /platformUsers/{userId} {
+      allow get: if isValidId(userId) && isDeveloper();
+      allow list: if isDeveloper();
+      allow create: if isValidId(userId) && isValidPlatformUser(incoming()) && isDeveloper();
+      allow update: if isValidId(userId) && isValidPlatformUser(incoming()) && isDeveloper();
+      allow delete: if isValidId(userId) && isDeveloper();
+    }
+
+    match /platformNotifications/{notifId} {
+      allow get: if isValidId(notifId) && isDeveloper();
+      allow list: if isDeveloper();
+      allow create: if isValidId(notifId) && isValidPlatformNotification(incoming()) && isDeveloper();
+      allow update: if isValidId(notifId) && isValidPlatformNotification(incoming()) && isDeveloper();
+      allow delete: if isValidId(notifId) && isDeveloper();
+    }
+
+    match /subscriptions/{subId} {
+      allow get: if isValidId(subId) && isDeveloper();
+      allow list: if isDeveloper();
+      allow create: if isValidId(subId) && isValidSubscription(incoming()) && isDeveloper();
+      allow update: if isValidId(subId) && isValidSubscription(incoming()) && isDeveloper();
+      allow delete: if isValidId(subId) && isDeveloper();
+    }
+
+    match /shops/{shopId} {
+      allow get: if isValidId(shopId) && isShopAuthorized(shopId);
+      allow list: if isDeveloper() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isValidId(shopId) && isValidShop(incoming()) && (
+        isDeveloper() || (isSignedIn() && incoming().isDemo == true && incoming().ownerUid == request.auth.uid)
+      );
+      allow update: if isValidId(shopId) && isValidShop(incoming()) && (
+        isDeveloper() || (
+          isShopOwnerOnly(shopId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().isDemo == existing().isDemo
+          && incoming().shopCode == existing().shopCode
+          && incoming().username == existing().username
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'ownerName', 'mobile', 'whatsapp', 'email', 'address',
+            'description', 'openingHours', 'logoUrl', 'passwordHash',
+            'invoicePrefix', 'invoiceCounter', 'invoiceHeader', 'invoiceFooter',
+            'invoiceSignature', 'invoiceTemplate', 'currency', 'defaultLanguage',
+            'customProductFields', 'customCustomerFields', 'customSupplierFields',
+            'customEmployeeFields', 'customExpenseCategories', 'customUnits',
+            'warehouses', 'totalSalesAmount', 'totalOrdersCount',
+            'lowStockThresholdDefault', 'smsAutoSchedule', 'updatedAt'
+          ])
+        ) || (
+          isActiveShopStaff(shopId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().isDemo == existing().isDemo
+          && incoming().shopCode == existing().shopCode
+          && incoming().username == existing().username
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'invoiceCounter', 'totalSalesAmount', 'totalOrdersCount', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if isValidId(shopId) && isDeveloper();
+
+      match /staff/{staffId} {
+        allow get: if isValidId(shopId) && isValidId(staffId) && (
+          isShopOwnerOnly(shopId) || (isActiveShopStaff(shopId) && staffId == request.auth.uid)
+        );
+        allow list: if isValidId(shopId) && isShopOwnerOnly(shopId) && existing().shopId == shopId;
+        allow create: if isValidId(shopId) && isValidId(staffId) && isValidStaffMember(incoming(), shopId)
+          && shopExists(shopId) && isShopOwnerOnly(shopId);
+        allow update: if isValidId(shopId) && isValidId(staffId) && isValidStaffMember(incoming(), shopId)
+          && incoming().shopId == existing().shopId && shopExists(shopId) && isShopOwnerOnly(shopId);
+        allow delete: if isValidId(shopId) && isValidId(staffId) && isShopOwnerOnly(shopId);
+      }
+
+      match /{subcollection}/{docId} {
+        allow get: if isValidId(shopId) && isValidId(docId)
+          && subcollection in [
+            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'customers', 'sales', 'payments', 'expenses', 'employees',
+            'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
+          ]
+          && isShopAuthorized(shopId);
+        allow list: if isValidId(shopId)
+          && subcollection in [
+            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'customers', 'sales', 'payments', 'expenses', 'employees',
+            'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
+          ]
+          && isShopAuthorized(shopId)
+          && existing().shopId == shopId;
+        allow create: if isValidId(shopId) && isValidId(docId)
+          && subcollection in [
+            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'customers', 'sales', 'payments', 'expenses', 'employees',
+            'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
+          ]
+          && isValidShopRecord(incoming(), shopId)
+          && shopExists(shopId)
+          && isShopAuthorized(shopId);
+        allow update: if isValidId(shopId) && isValidId(docId)
+          && subcollection in [
+            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'customers', 'sales', 'payments', 'expenses', 'employees',
+            'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
+          ]
+          && isValidShopRecord(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && shopExists(shopId)
+          && isShopAuthorized(shopId);
+        allow delete: if isValidId(shopId) && isValidId(docId)
+          && subcollection in [
+            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'customers', 'sales', 'payments', 'expenses', 'employees',
+            'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
+          ]
+          && isShopAuthorized(shopId);
+      }
+    }
+  }
+}

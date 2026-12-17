@@ -1,0 +1,217 @@
+{
+  "entities": {
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Developer portal settings, security hash, and platform configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "platformName": { "type": "string", "maxLength": 120 },
+        "developerName": { "type": "string", "maxLength": 120 },
+        "developerEmail": { "type": "string", "maxLength": 160 },
+        "developerUsername": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_.-]+$" },
+        "developerPasswordHash": { "type": "string", "maxLength": 256 },
+        "supportMobile": { "type": "string", "maxLength": 32 },
+        "defaultDemoHours": { "type": "number" },
+        "lastBackupAt": { "type": "string", "maxLength": 64 },
+        "notificationsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platformName", "developerEmail", "developerUsername"]
+    },
+    "PlatformAdminUser": {
+      "title": "PlatformAdminUser",
+      "description": "Developer-assigned Platform Manager or HR user with scoped shop access.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "username": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_.-]+$" },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "mobile": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["Platform Manager", "Platform HR"] },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "username", "role", "status"]
+    },
+    "PlatformAuditNotification": {
+      "title": "PlatformAuditNotification",
+      "description": "Developer-only audit trail notifications for platform actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorUsername": { "type": "string", "maxLength": 64 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopCode": { "type": "string", "maxLength": 32 },
+        "shopName": { "type": "string", "maxLength": 160 },
+        "module": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 600 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorName", "actorUsername", "module", "action", "severity", "read"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Tenant shop configuration, credentials, subscription, business type, and customization settings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shopCode": { "type": "string", "maxLength": 32, "pattern": "^[A-Z0-9_-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "maxLength": 160 },
+        "mobile": { "type": "string", "maxLength": 32 },
+        "whatsapp": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 400 },
+        "description": { "type": "string", "maxLength": 600 },
+        "openingHours": { "type": "string", "maxLength": 120 },
+        "logoUrl": { "type": "string", "maxLength": 160000 },
+        "username": { "type": "string", "maxLength": 64 },
+        "passwordHash": { "type": "string", "maxLength": 256 },
+        "status": { "type": "string", "enum": ["active", "inactive", "suspended"] },
+        "isDemo": { "type": "boolean" },
+        "demoExpiresAt": { "type": "number" },
+        "subscriptionStart": { "type": "string", "maxLength": 32 },
+        "subscriptionEnd": { "type": "string", "maxLength": 32 },
+        "subscriptionStatus": { "type": "string", "enum": ["active", "expired", "suspended"] },
+        "subscriptionPlan": { "type": "string", "maxLength": 64 },
+        "shopModel": { "type": "string", "enum": ["Full ERP", "Retail Mart", "Wholesale & Bag", "Grocery & Spice", "HR & Finance", "Custom"] },
+        "businessType": { "type": "string", "enum": ["mudi_dokan", "cosmetics", "garments", "mobile_shop", "electric_shop", "pharmacy", "restaurant_kitchen"] },
+        "invoicePrefix": { "type": "string", "maxLength": 32 },
+        "invoiceCounter": { "type": "number" },
+        "invoiceHeader": { "type": "string", "maxLength": 300 },
+        "invoiceFooter": { "type": "string", "maxLength": 300 },
+        "invoiceSignature": { "type": "string", "maxLength": 120 },
+        "invoiceTemplate": { "type": "string", "enum": ["classic", "modern", "thermal"] },
+        "currency": { "type": "string", "maxLength": 12 },
+        "defaultLanguage": { "type": "string", "enum": ["en", "bn"] },
+        "totalSalesAmount": { "type": "number" },
+        "totalOrdersCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopCode", "name", "ownerName", "ownerUid", "username", "status", "isDemo"]
+    },
+    "ShopRecord": {
+      "title": "ShopRecord",
+      "description": "Tenant-scoped operational record inside a shop subcollection (products, sales, purchases, customers, suppliers, employees, expenses, payments, hrRecords, inventoryLogs, locationTransfers, smsLogs, notifications, staff, activityLogs).",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Platform subscription and renewal payment records managed by the Developer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopName": { "type": "string", "maxLength": 160 },
+        "plan": { "type": "string", "maxLength": 64 },
+        "amount": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 32 },
+        "endDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "expired", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "shopName", "plan", "amount", "startDate", "endDate", "status"]
+    }
+  },
+  "firestore": {
+    "/platformConfig/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Developer Admin platform configuration and credential hashes."
+    },
+    "/platformUsers/{userId}": {
+      "schema": { "$ref": "#/entities/PlatformAdminUser" },
+      "description": "Platform Manager and HR accounts provisioned by Developer."
+    },
+    "/platformNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/PlatformAuditNotification" },
+      "description": "Cross-shop developer audit notifications."
+    },
+    "/subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "SaaS subscription billing and renewal ledger."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Multi-tenant shop registry and profile settings."
+    },
+    "/shops/{shopId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop staff members and role permissions."
+    },
+    "/shops/{shopId}/products/{productId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop product catalog with unit conversions and stock thresholds."
+    },
+    "/shops/{shopId}/inventoryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Inventory adjustments, transfers, damage, expiry, and stock movements."
+    },
+    "/shops/{shopId}/locationTransfers/{transferId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Inter-location stock transfers with immediate sender deduction, receive confirmation status, and sender/receiver invoices."
+    },
+    "/shops/{shopId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop supplier directory and payable balances."
+    },
+    "/shops/{shopId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Purchase requisition notes (PRN), purchase orders (PO), goods receipt notes (GR/GRN), putaways, transfers, and returns."
+    },
+    "/shops/{shopId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop customer database and due balances."
+    },
+    "/shops/{shopId}/sales/{saleId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "POS sales invoices, COGS, and returns."
+    },
+    "/shops/{shopId}/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Customer due collections, supplier payments, and Cashbook/Bankbook entries."
+    },
+    "/shops/{shopId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop operating expenses affecting P&L."
+    },
+    "/shops/{shopId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Employee HR profiles and uploaded document metadata."
+    },
+    "/shops/{shopId}/hrRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Attendance, leave, overtime, advance, and salary payment records."
+    },
+    "/shops/{shopId}/smsLogs/{smsId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Customer due SMS reminders, schedules, and templates."
+    },
+    "/shops/{shopId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop-scoped operational alerts and notifications."
+    },
+    "/shops/{shopId}/activityLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ShopRecord" },
+      "description": "Shop-scoped security audit and user activity trail."
+    }
+  }
+}
