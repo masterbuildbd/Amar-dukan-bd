@@ -707,7 +707,7 @@ export const DeveloperDashboard: React.FC = () => {
     },
     {
       id: 'purchaseRequests',
-      label: language === 'bn' ? 'পারচেজ রিকোয়েস্ট (PRN)' : 'Purchase Requests (PRN)',
+      label: language === 'bn' ? 'PRN, PO ও GRN কন্ট্রোল' : 'PRN, PO & GRN Control',
       group: language === 'bn' ? 'ক্যাটালগ ও টিম' : 'Catalog & Access',
       icon: <ClipboardList className="w-4 h-4 shrink-0" />,
       show: hasPlatformPermission(session, 'shops.view'),
@@ -1047,6 +1047,16 @@ export const DeveloperDashboard: React.FC = () => {
                     >
                       <Package className="w-3.5 h-3.5" />
                       <span>{language === 'bn' ? 'প্রোডাক্ট কন্ট্রোল' : 'Product Control'}</span>
+                    </button>
+                  )}
+                  {hasPlatformPermission(session, 'shops.view') && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('purchaseRequests')}
+                      className="erp-btn-secondary"
+                    >
+                      <ClipboardList className="w-3.5 h-3.5" />
+                      <span>{language === 'bn' ? 'PRN, PO ও GRN' : 'PRN, PO & GRN'}</span>
                     </button>
                   )}
                   {isRootDev && (

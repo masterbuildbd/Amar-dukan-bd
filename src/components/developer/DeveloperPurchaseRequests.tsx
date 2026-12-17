@@ -17,12 +17,14 @@ import { formatBDDate, formatBDT } from '../../lib/i18n';
 import {
   HrRecord,
   LocationTransfer,
+  PaymentRecord,
   Product,
   Purchase,
   Shop,
   Supplier,
 } from '../../types';
 import { GoodsReceiptQueue } from '../shop/GoodsReceiptQueue';
+import { PurchasesAndSuppliers } from '../shop/PurchasesAndSuppliers';
 
 interface CrossShopPrn {
   shop: Shop;
@@ -35,6 +37,7 @@ interface LoadedShopData {
   products: Product[];
   suppliers: Supplier[];
   purchases: Purchase[];
+  payments: PaymentRecord[];
   locationTransfers: LocationTransfer[];
   hrRecords: HrRecord[];
 }
@@ -45,8 +48,8 @@ export const DeveloperPurchaseRequests: React.FC<{
   const { session, language } = useApp();
   const [items, setItems] = useState<CrossShopPrn[]>([]);
   const [shopSnapshots, setShopSnapshots] = useState<Record<string, LoadedShopData>>({});
-  const [activeMode, setActiveMode] = useState<'prn' | 'grn'>('prn');
-  const [selectedGrnShopId, setSelectedGrnShopId] = useState<string>(shops[0]?.id || '');
+  const [activeMode, setActiveMode] = useState<'prn' | 'po' | 'grn'>('prn');
+  const [selectedShopId, setSelectedShopId] = useState<string>(shops[0]?.id || '');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -71,6 +74,7 @@ export const DeveloperPurchaseRequests: React.FC<{
             products: snap.products || [],
             suppliers: snap.suppliers || [],
             purchases: snap.purchases || [],
+            payments: snap.payments || [],
             locationTransfers: snap.locationTransfers || [],
             hrRecords: snap.hrRecords || [],
           };
@@ -89,7 +93,7 @@ export const DeveloperPurchaseRequests: React.FC<{
       results.sort((a, b) => b.doc.createdAt.localeCompare(a.doc.createdAt));
       setShopSnapshots(nextSnaps);
       setItems(results);
-      setSelectedGrnShopId((prev) => (prev && nextSnaps[prev] ? prev : shops[0]?.id || ''));
+      setSelectedShopId((prev) => (prev && nextSnaps[prev] ? prev : shops[0]?.id || ''));
     } catch (err) {
       setErrorNotice(err instanceof Error ? err.message : 'Failed to load purchase requests.');
     } finally {
@@ -102,6 +106,19 @@ export const DeveloperPurchaseRequests: React.FC<{
   }, [loadAllRequests]);
 
   const counts = useMemo(() => {
+    const allSnaps = Object.values(shopSnapshots);
+    const openPos = allSnaps.reduce(
+      (sum, s) =>
+        sum +
+        s.purchases.filter(
+          (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
+        ).length,
+      0
+    );
+    const pendingPutaway = allSnaps.reduce(
+      (sum, s) => sum + s.purchases.filter((p) => p.status === 'pending_putaway').length,
+      0
+    );
     return {
       all: items.length,
       requisition: items.filter((i) => i.doc.status === 'requisition').length,
@@ -110,8 +127,10 @@ export const DeveloperPurchaseRequests: React.FC<{
       ).length,
       received: items.filter((i) => i.doc.status === 'received').length,
       cancelled: items.filter((i) => i.doc.status === 'cancelled').length,
+      openPos,
+      pendingPutaway,
     };
-  }, [items]);
+  }, [items, shopSnapshots]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -208,22 +227,30 @@ export const DeveloperPurchaseRequests: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-display font-bold text-slate-900">
-            {activeMode === 'grn'
+            {activeMode === 'po'
               ? language === 'bn'
-                ? 'গুডস রিসিপ্ট (GRN) Actions — Developer'
-                : 'Goods Receipts (GRN Actions) — Developer'
-              : language === 'bn'
-                ? 'পারচেজ রিকোয়েস্ট (PRN) অনুমোদন'
-                : 'Purchase Requests (PRN Approval)'}
+                ? 'পারচেজ অর্ডার (PO Actions ও Putaway) — Developer'
+                : 'Purchase Orders (PO Actions & Putaway) — Developer'
+              : activeMode === 'grn'
+                ? language === 'bn'
+                  ? 'গুডস রিসিপ্ট (GRN) Actions — Developer'
+                  : 'Goods Receipts (GRN Actions) — Developer'
+                : language === 'bn'
+                  ? 'পারচেজ রিকোয়েস্ট (PRN) অনুমোদন'
+                  : 'Purchase Requests (PRN Approval)'}
           </h2>
           <p className="text-xs text-slate-500">
-            {activeMode === 'grn'
+            {activeMode === 'po'
               ? language === 'bn'
-                ? 'শপ ওনার শুধু Status দেখবেন। সবুজ চেক বাটনে ক্লিক করে সব GRN গ্রহণ ও PO তৈরি করুন।'
-                : 'Shop Owners can only view Status. Execute all GRN receiving actions and auto-PO generation here.'
-              : language === 'bn'
-                ? 'শপ থেকে আসা অর্ডার রিকোয়েস্ট যাচাই করে সাপ্লায়ার নির্ধারণ ও অনুমোদন করুন।'
-                : 'Review shop purchase requests, assign the supplier, and approve them into the GRN queue.'}
+                ? 'শপ ওনার শুধু PO ও অ্যাকশনের Status দেখবেন। এখান থেকে নতুন PO তৈরি, PRN থেকে PO, Putaway, Receive GR ও Cancel করুন।'
+                : 'Shop Owners can only view PO action status. Create POs, convert PRNs, stage Putaway, Receive GR, or Cancel POs here.'
+              : activeMode === 'grn'
+                ? language === 'bn'
+                  ? 'শপ ওনার শুধু Status দেখবেন। সবুজ চেক বাটনে ক্লিক করে সব GRN গ্রহণ ও PO তৈরি করুন।'
+                  : 'Shop Owners can only view Status. Execute all GRN receiving actions and auto-PO generation here.'
+                : language === 'bn'
+                  ? 'শপ থেকে আসা অর্ডার রিকোয়েস্ট যাচাই করে সাপ্লায়ার নির্ধারণ ও অনুমোদন করুন।'
+                  : 'Review shop purchase requests, assign the supplier, and approve them into the PO/GRN queue.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -234,6 +261,13 @@ export const DeveloperPurchaseRequests: React.FC<{
               className={`erp-segment-btn ${activeMode === 'prn' ? 'erp-segment-active' : 'erp-segment-idle'}`}
             >
               PRN Approval ({counts.requisition})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveMode('po')}
+              className={`erp-segment-btn ${activeMode === 'po' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              PO Actions ({counts.openPos})
             </button>
             <button
               type="button"
@@ -255,34 +289,60 @@ export const DeveloperPurchaseRequests: React.FC<{
         </div>
       </div>
 
-      {activeMode === 'grn' ? (
+      {activeMode === 'po' || activeMode === 'grn' ? (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs font-semibold text-slate-700">
-              {language === 'bn' ? 'শপ নির্বাচন করুন:' : 'Select Shop:'}
-            </label>
-            <select
-              value={selectedGrnShopId}
-              onChange={(e) => setSelectedGrnShopId(e.target.value)}
-              className="erp-select text-xs max-w-xs"
-            >
-              {shops.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.shopCode})
-                </option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="text-xs font-semibold text-slate-700">
+                {language === 'bn' ? 'শপ নির্বাচন করুন:' : 'Select Shop:'}
+              </label>
+              <select
+                value={selectedShopId}
+                onChange={(e) => setSelectedShopId(e.target.value)}
+                className="erp-select text-xs max-w-sm"
+              >
+                {shops.map((s) => {
+                  const snap = shopSnapshots[s.id];
+                  const openPo = snap
+                    ? snap.purchases.filter(
+                        (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
+                      ).length
+                    : 0;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.shopCode}){openPo > 0 ? ` · ${openPo} Open PO` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+            {counts.pendingPutaway > 0 && activeMode === 'po' && (
+              <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
+                {counts.pendingPutaway} Pending Putaway across shops
+              </span>
+            )}
           </div>
           {loading ? (
             <div className="erp-card p-10 text-center text-xs text-slate-500">
-              Loading shop GRN queue...
+              {activeMode === 'po' ? 'Loading shop PO & procurement workspace...' : 'Loading shop GRN queue...'}
             </div>
-          ) : selectedGrnShopId && shopSnapshots[selectedGrnShopId] ? (
-            <GoodsReceiptQueue
-              overrideShopData={shopSnapshots[selectedGrnShopId]}
-              developerMode
-              onActionComplete={loadAllRequests}
-            />
+          ) : selectedShopId && shopSnapshots[selectedShopId] ? (
+            activeMode === 'po' ? (
+              <PurchasesAndSuppliers
+                key={`dev-po-${selectedShopId}`}
+                initialSubTab="purchases"
+                initialTypeFilter="PO"
+                overrideShopData={shopSnapshots[selectedShopId]}
+                developerMode
+                onActionComplete={loadAllRequests}
+              />
+            ) : (
+              <GoodsReceiptQueue
+                overrideShopData={shopSnapshots[selectedShopId]}
+                developerMode
+                onActionComplete={loadAllRequests}
+              />
+            )
           ) : (
             <div className="erp-card p-10 text-center text-xs text-slate-500">
               No shop selected.
@@ -545,6 +605,31 @@ export const DeveloperPurchaseRequests: React.FC<{
                         </span>
                       </button>
                     </div>
+                  </div>
+                )}
+
+                {(doc.status === 'approved' || doc.status === 'partially_received') && (
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedShopId(shop.id);
+                        setActiveMode('po');
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 transition-colors"
+                    >
+                      {language === 'bn' ? 'PO / Putaway অ্যাকশনে খুলুন →' : 'Open in PO Actions →'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedShopId(shop.id);
+                        setActiveMode('grn');
+                      }}
+                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                    >
+                      {language === 'bn' ? 'GRN রিসিভে খুলুন →' : 'Open in GRN Actions →'}
+                    </button>
                   </div>
                 )}
               </div>

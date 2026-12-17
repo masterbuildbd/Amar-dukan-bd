@@ -1544,15 +1544,21 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
                               <Printer className="w-3.5 h-3.5" />
                               <span>Putaway Slip</span>
                             </button>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleCompletePutaway(p.id, p.referenceNo, p.warehouseTo)}
-                              className="erp-btn-primary py-1 px-3 text-[11px]"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Complete Putaway</span>
-                            </button>
+                            {session.portal === 'developer' ? (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleCompletePutaway(p.id, p.referenceNo, p.warehouseTo)}
+                                className="erp-btn-primary py-1 px-3 text-[11px]"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Complete Putaway</span>
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center px-2 py-1 rounded bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-600 whitespace-nowrap">
+                                {language === 'bn' ? 'ডেভেলপার অ্যাকশন বাকি' : 'Developer Only'}
+                              </span>
+                            )}
                           </div>
                         </td>
                       </tr>

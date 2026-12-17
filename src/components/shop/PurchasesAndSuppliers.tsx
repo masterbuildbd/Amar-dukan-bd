@@ -31,6 +31,11 @@ import {
 } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import {
+  canManageProcurementDocType,
+  getDocumentActionPermissions,
+  isDeveloperPortal,
+} from '../../lib/procurementPermissions';
+import {
   doesProductBelongToCatalog,
   findProductByScanQuery,
   formatProductNumber,
@@ -41,13 +46,23 @@ import { convertToBaseQty } from '../../lib/units';
 import {
   PaymentMethod,
   PaymentRecord,
+  Product,
   Purchase,
   PurchaseDocumentStatus,
   PurchaseDocumentType,
   PurchaseItem,
+  Shop,
   Supplier,
 } from '../../types';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
+
+export interface PurchasesOverrideShopData {
+  shop: Shop;
+  products: Product[];
+  suppliers: Supplier[];
+  purchases: Purchase[];
+  payments?: PaymentRecord[];
+}
 
 interface WorkflowDef {
   type: PurchaseDocumentType;
@@ -341,11 +356,19 @@ function getStatusBadgeMeta(
 export const PurchasesAndSuppliers: React.FC<{
   initialSubTab?: 'purchases' | 'suppliers';
   initialTypeFilter?: DocFilterKey;
+  overrideShopData?: PurchasesOverrideShopData | null;
+  developerMode?: boolean;
+  onActionComplete?: () => Promise<void> | void;
 }> = ({
   initialSubTab = 'purchases',
   initialTypeFilter = 'ALL',
+  overrideShopData,
+  developerMode = false,
+  onActionComplete,
 }) => {
   const { activeShopData, session, language, refreshActiveShop } = useApp();
+  const effectiveShopData = overrideShopData || activeShopData;
+  const isDeveloper = isDeveloperPortal(session, developerMode);
   const [subTab, setSubTab] = useState<'purchases' | 'suppliers'>(initialSubTab);
   const [typeFilter, setTypeFilter] = useState<DocFilterKey>(initialTypeFilter);
   const [search, setSearch] = useState('');
@@ -414,24 +437,24 @@ export const PurchasesAndSuppliers: React.FC<{
   const [supPayMethod, setSupPayMethod] = useState<PaymentMethod>('Cash');
   const [supPayRef, setSupPayRef] = useState('');
 
-  const shop = activeShopData?.shop;
+  const shop = effectiveShopData?.shop;
   const shopCatalogKey = shop ? inferShopCatalogKey(shop) : 'mudi_dokan';
 
   // Strict catalog isolation: only products belonging to this shop's business catalog
   const products = useMemo(() => {
-    const raw = activeShopData?.products || [];
+    const raw = effectiveShopData?.products || [];
     if (!shop) return [];
     return raw.filter((p) => doesProductBelongToCatalog(p, shopCatalogKey));
-  }, [activeShopData?.products, shop, shopCatalogKey]);
+  }, [effectiveShopData?.products, shop, shopCatalogKey]);
 
   const purchaseEligibleProducts = useMemo(() => {
     if (!shop) return [];
     return products.filter((p) => isProductAllowedInModule(p, shop, 'purchases'));
   }, [products, shop]);
 
-  const suppliers = activeShopData?.suppliers || [];
-  const purchases = activeShopData?.purchases || [];
-  const payments = activeShopData?.payments || [];
+  const suppliers = effectiveShopData?.suppliers || [];
+  const purchases = effectiveShopData?.purchases || [];
+  const payments = effectiveShopData?.payments || [];
 
   const subtotal = useMemo(
     () => items.reduce((acc, i) => acc + i.qty * i.unitPrice, 0),
@@ -531,7 +554,16 @@ export const PurchasesAndSuppliers: React.FC<{
     };
   }, [purchases]);
 
-  if (!activeShopData || !session || !shop) return null;
+  if (!effectiveShopData || !session || !shop) return null;
+
+  const syncWorkspace = async () => {
+    if (onActionComplete) {
+      await onActionComplete();
+    }
+    if (!overrideShopData || activeShopData?.shop.id === shop.id) {
+      await refreshActiveShop();
+    }
+  };
 
   const activeDef = getWorkflowDef(purType);
   const warehouses = shop.warehouses?.length ? shop.warehouses : ['Main Store'];
@@ -543,7 +575,18 @@ export const PurchasesAndSuppliers: React.FC<{
   const canUseSuppliers = isShopModuleEnabled(shop, 'suppliers');
 
   const openNewDocModal = (presetType?: PurchaseDocumentType) => {
-    const chosenType = presetType || 'PO';
+    const requestedType = presetType || (isDeveloper ? 'PO' : 'PR');
+    const chosenType = canManageProcurementDocType(requestedType, isDeveloper)
+      ? requestedType
+      : 'PR';
+    if (!canManageProcurementDocType(chosenType, isDeveloper)) {
+      setErrorNotice(
+        language === 'bn'
+          ? 'PO এবং GRN কার্যক্রম শুধুমাত্র Developer পরিচালনা করতে পারবেন।'
+          : 'PO and GRN actions can only be created or executed by the Developer.'
+      );
+      return;
+    }
     setConvertingPrnSource(null);
     setPurType(chosenType);
     setSupplierId(
@@ -582,6 +625,10 @@ export const PurchasesAndSuppliers: React.FC<{
   };
 
   const openConvertPrnToPoModal = (prn: Purchase) => {
+    if (!isDeveloper) {
+      setErrorNotice('Only the Developer can convert an approved PRN into a Purchase Order (PO).');
+      return;
+    }
     setConvertingPrnSource(prn);
     setPurType('PO');
     setSupplierId(prn.supplierId || suppliers[0]?.id || '');
@@ -648,6 +695,10 @@ export const PurchasesAndSuppliers: React.FC<{
     e.preventDefault();
     if (items.length === 0) return;
     const effectiveType = convertingPrnSource ? 'PO' : purType;
+    if (!canManageProcurementDocType(effectiveType, isDeveloper)) {
+      setErrorNotice('PO, GRN, and Putaway actions are managed exclusively by the Developer.');
+      return;
+    }
     const effectiveDef = getWorkflowDef(effectiveType);
     const supplier = suppliers.find((s) => s.id === supplierId);
     if (effectiveDef.requiresSupplier && !supplier) {
@@ -779,7 +830,7 @@ export const PurchasesAndSuppliers: React.FC<{
       setCharges(0);
       setPaidAmount(0);
       setPurNote('');
-      await refreshActiveShop();
+      await syncWorkspace();
       setNotice(
         convertingPrnSource
           ? `Converted PRN ${convertingPrnSource.referenceNo} into Purchase Order (${refNo}).`
@@ -798,6 +849,10 @@ export const PurchasesAndSuppliers: React.FC<{
   };
 
   const openGrModal = (sourceDoc: Purchase, targetMode: 'GRN' | 'PENDING_PUTAWAY' = 'GRN') => {
+    if (!isDeveloper) {
+      setErrorNotice('PO Putaway and Receive GR actions are managed exclusively by the Developer.');
+      return;
+    }
     const lines: GrLineForm[] = sourceDoc.items.map((item) => {
       const ordered = item.orderedQty ?? item.qty;
       const alreadyReceived = item.receivedQty ?? 0;
@@ -936,7 +991,7 @@ export const PurchasesAndSuppliers: React.FC<{
       );
 
       setGrSourceDoc(null);
-      await refreshActiveShop();
+      await syncWorkspace();
       setNotice(
         grTargetType === 'GRN'
           ? language === 'bn'
@@ -951,6 +1006,7 @@ export const PurchasesAndSuppliers: React.FC<{
   };
 
   const handleApprovePrn = async (docItem: Purchase) => {
+    if (!isDeveloper) return;
     setBusy(true);
     setNotice('');
     try {
@@ -961,7 +1017,7 @@ export const PurchasesAndSuppliers: React.FC<{
         session.actorName,
         session.role
       );
-      await refreshActiveShop();
+      await syncWorkspace();
       setNotice(`Approved PRN ${docItem.referenceNo}. Ready to convert to PO or receive via GR.`);
     } finally {
       setBusy(false);
@@ -971,6 +1027,12 @@ export const PurchasesAndSuppliers: React.FC<{
   const handleConfirmCancelDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cancelTargetDoc) return;
+    const perms = getDocumentActionPermissions(cancelTargetDoc, isDeveloper, language);
+    if (!perms.canCancelDoc) {
+      setCancelTargetDoc(null);
+      setErrorNotice('Only the Developer can cancel Purchase Orders or approved documents.');
+      return;
+    }
     setBusy(true);
     setNotice('');
     try {
@@ -985,7 +1047,7 @@ export const PurchasesAndSuppliers: React.FC<{
       const ref = cancelTargetDoc.referenceNo;
       setCancelTargetDoc(null);
       setCancelReason('');
-      await refreshActiveShop();
+      await syncWorkspace();
       setNotice(`Cancelled ${ref}.`);
     } finally {
       setBusy(false);
@@ -993,6 +1055,10 @@ export const PurchasesAndSuppliers: React.FC<{
   };
 
   const handleCompletePutaway = async (docItem: Purchase) => {
+    if (!isDeveloper) {
+      setErrorNotice('Only the Developer can complete Putaway actions.');
+      return;
+    }
     setBusy(true);
     setNotice('');
     try {
@@ -1003,7 +1069,7 @@ export const PurchasesAndSuppliers: React.FC<{
         session.role,
         docItem.warehouseTo || warehouses[0]
       );
-      await refreshActiveShop();
+      await syncWorkspace();
       setNotice(`Completed putaway for ${docItem.referenceNo}. Stock added to inventory.`);
       setPreviewDoc(updated);
     } finally {
@@ -1035,7 +1101,7 @@ export const PurchasesAndSuppliers: React.FC<{
         createdAt: existing?.createdAt || new Date().toISOString(),
       };
       await upsertShopSubdoc(shop.id, 'suppliers', sup);
-      await refreshActiveShop();
+      await syncWorkspace();
       setShowSupModal(false);
       setNotice(`Saved supplier "${sup.company || sup.name}".`);
     } finally {
@@ -1075,7 +1141,7 @@ export const PurchasesAndSuppliers: React.FC<{
         session.role,
         `Paid ৳${supPayAmount} to ${paySup.company || paySup.name}`
       );
-      await refreshActiveShop();
+      await syncWorkspace();
       setPaySup(null);
       setSupPayAmount(0);
       setNotice(`Recorded supplier payment of ${formatBDT(supPayAmount, language)}.`);
@@ -1169,7 +1235,7 @@ export const PurchasesAndSuppliers: React.FC<{
                     <span>+ PRN</span>
                   </button>
                 )}
-                {canUsePo && (
+                {canUsePo && isDeveloper && (
                   <button
                     type="button"
                     onClick={() => openNewDocModal('PO')}
@@ -1179,7 +1245,7 @@ export const PurchasesAndSuppliers: React.FC<{
                     <span>+ PO</span>
                   </button>
                 )}
-                {canUseGr && (
+                {canUseGr && isDeveloper && (
                   <button
                     type="button"
                     onClick={() => openNewDocModal('GRN')}
@@ -1229,6 +1295,18 @@ export const PurchasesAndSuppliers: React.FC<{
 
         {subTab === 'purchases' && (
           <div className="space-y-4">
+            {!isDeveloper && (typeFilter === 'PO' || typeFilter === 'PENDING_PUTAWAY' || typeFilter === 'ALL') && (
+              <div className="p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {language === 'bn'
+                    ? 'শপ ওনার ভিউ: এখানে শুধুমাত্র PO ও অ্যাকশনের Status দেখা যাবে। নতুন PO তৈরি, Putaway, Receive GR এবং Cancel করার সব অ্যাকশন কেবল Developer পরিচালনা করবেন।'
+                    : 'Read-Only PO & Action Status View: Shop Owners can track PO status and action progress here. Creating POs, Putaway, Receive GR, and Cancel actions are managed exclusively by the Developer.'}
+                </span>
+                <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-white border border-slate-200 text-slate-700 whitespace-nowrap">
+                  {language === 'bn' ? 'কেবল স্ট্যাটাস ভিউ' : 'Status View Only'}
+                </span>
+              </div>
+            )}
             {/* 5-Column Procurement Lifecycle Summary Strip (PRN -> PO -> GR -> Putaway -> Transfers) */}
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
               <button
@@ -1381,7 +1459,8 @@ export const PurchasesAndSuppliers: React.FC<{
                   {typeFilter !== 'ALL' &&
                     typeFilter !== 'PRN_ALL' &&
                     typeFilter !== 'GR_ALL' &&
-                    typeFilter !== 'MOVEMENTS_ALL' && (
+                    typeFilter !== 'MOVEMENTS_ALL' &&
+                    canManageProcurementDocType(typeFilter, isDeveloper) && (
                       <button
                         type="button"
                         onClick={() => openNewDocModal(typeFilter)}
@@ -1478,35 +1557,50 @@ export const PurchasesAndSuppliers: React.FC<{
                               ? 'এই ক্যাটাগরিতে এখনো কোনো PRN, PO বা GR ডকুমেন্ট নেই।'
                               : 'No documents recorded for this workflow yet.'}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openNewDocModal(
-                                typeFilter === 'ALL' ||
-                                  typeFilter === 'PRN_ALL' ||
-                                  typeFilter === 'GR_ALL' ||
-                                  typeFilter === 'MOVEMENTS_ALL'
-                                  ? typeFilter === 'PRN_ALL'
-                                    ? 'PR'
-                                    : typeFilter === 'GR_ALL'
-                                      ? 'GRN'
-                                      : 'PO'
-                                  : typeFilter
-                              )
+                          {(() => {
+                            const emptyTargetType: PurchaseDocumentType =
+                              typeFilter === 'ALL' ||
+                              typeFilter === 'PRN_ALL' ||
+                              typeFilter === 'GR_ALL' ||
+                              typeFilter === 'MOVEMENTS_ALL'
+                                ? typeFilter === 'PRN_ALL'
+                                  ? 'PR'
+                                  : typeFilter === 'GR_ALL'
+                                    ? 'GRN'
+                                    : isDeveloper
+                                      ? 'PO'
+                                      : 'PR'
+                                : typeFilter;
+                            if (!canManageProcurementDocType(emptyTargetType, isDeveloper)) {
+                              return (
+                                <div className="text-xs text-slate-500">
+                                  {language === 'bn'
+                                    ? 'PO ও GRN অ্যাকশন শুধুমাত্র ডেভেলপার পরিচালনা করবেন।'
+                                    : 'PO and GRN actions are managed exclusively by the Developer.'}
+                                </div>
+                              );
                             }
-                            className="erp-btn-primary"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>
-                              {typeFilter === 'PRN_ALL'
-                                ? '+ Create PRN'
-                                : typeFilter === 'GR_ALL'
-                                  ? '+ Create GR / GRN'
-                                  : typeFilter === 'PO'
-                                    ? '+ Create PO'
-                                    : 'Create First Document'}
-                            </span>
-                          </button>
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => openNewDocModal(emptyTargetType)}
+                                className="erp-btn-primary"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>
+                                  {typeFilter === 'PRN_ALL'
+                                    ? '+ Create PRN'
+                                    : typeFilter === 'GR_ALL'
+                                      ? '+ Create GR / GRN'
+                                      : typeFilter === 'PO'
+                                        ? '+ Create PO'
+                                        : isDeveloper
+                                          ? 'Create First Document'
+                                          : '+ Create PRN'}
+                                </span>
+                              </button>
+                            );
+                          })()}
                         </td>
                       </tr>
                     ) : (
@@ -1515,16 +1609,16 @@ export const PurchasesAndSuppliers: React.FC<{
                         const statusMeta = getStatusBadgeMeta(p.status, language);
                         const isPrn = p.type === 'PR' || p.type === 'PR_CASH';
                         const isPo = p.type === 'PO';
-                        const canApprovePrn = false;
-                        const canConvertPrnToPo =
-                          isPrn && p.status === 'approved';
-                        const canReceiveGr =
-                          (isPo && (p.status === 'ordered' || p.status === 'partially_received')) ||
-                          (isPrn &&
-                            (p.status === 'approved' || p.status === 'partially_received'));
-                        const canCancelDoc =
-                          (isPrn && (p.status === 'requisition' || p.status === 'approved')) ||
-                          (isPo && p.status === 'ordered');
+                        const perms = getDocumentActionPermissions(p, isDeveloper, language);
+                        const {
+                          canApprovePrn,
+                          canConvertPrnToPo,
+                          canReceiveGr,
+                          canStagePutaway,
+                          canCompletePutaway,
+                          canCancelDoc,
+                          readOnlyStatusNote,
+                        } = perms;
 
                         const totalOrderedQty = p.items.reduce(
                           (a, i) => a + (i.orderedQty ?? i.qty),
@@ -1636,7 +1730,21 @@ export const PurchasesAndSuppliers: React.FC<{
                             </td>
 
                             <td className="erp-td text-right">
-                              <div className="flex justify-end flex-wrap gap-1.5">
+                              <div className="flex justify-end items-center flex-wrap gap-1.5">
+                                {readOnlyStatusNote && (
+                                  <span
+                                    className={`px-2 py-0.5 text-[11px] font-medium rounded border whitespace-nowrap ${
+                                      p.status === 'received'
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                        : p.status === 'cancelled'
+                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                                    }`}
+                                  >
+                                    {readOnlyStatusNote}
+                                  </span>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() => setPreviewDoc(p)}
@@ -1646,7 +1754,7 @@ export const PurchasesAndSuppliers: React.FC<{
                                   <span>Invoice</span>
                                 </button>
 
-                                {p.status === 'pending_putaway' && (
+                                {canCompletePutaway && (
                                   <button
                                     type="button"
                                     disabled={busy}
@@ -1699,7 +1807,7 @@ export const PurchasesAndSuppliers: React.FC<{
                                       <Truck className="w-3 h-3" />
                                       <span>Receive GR</span>
                                     </button>
-                                    {isPo && (
+                                    {canStagePutaway && (
                                       <button
                                         type="button"
                                         disabled={busy}
@@ -1807,7 +1915,7 @@ export const PurchasesAndSuppliers: React.FC<{
                                 type="button"
                                 onClick={async () => {
                                   await deleteShopSubdoc(shop.id, 'suppliers', s.id);
-                                  await refreshActiveShop();
+                                  await syncWorkspace();
                                 }}
                                 className="p-1.5 text-rose-600 border border-slate-200 rounded-md hover:bg-rose-50"
                               >
@@ -1921,11 +2029,13 @@ export const PurchasesAndSuppliers: React.FC<{
                   className="erp-select disabled:bg-slate-100"
                 >
                   <optgroup label="Procurement Cycle (PRN → PO → GR)">
-                    {inboundWorkflows.map((wf) => (
-                      <option key={wf.type} value={wf.type}>
-                        {wf.labelEn} {language === 'bn' ? `(${wf.labelBn})` : ''}
-                      </option>
-                    ))}
+                    {inboundWorkflows
+                      .filter((wf) => canManageProcurementDocType(wf.type, isDeveloper))
+                      .map((wf) => (
+                        <option key={wf.type} value={wf.type}>
+                          {wf.labelEn} {language === 'bn' ? `(${wf.labelBn})` : ''}
+                        </option>
+                      ))}
                   </optgroup>
                   <optgroup label="Warehouse Transfers & Returns">
                     {movementWorkflows.map((wf) => (
