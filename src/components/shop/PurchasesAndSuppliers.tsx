@@ -2,10 +2,12 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Ban,
+  Banknote,
   Check,
   CheckCircle2,
   ClipboardList,
   Download,
+  Eye,
   FileText,
   Plus,
   Printer,
@@ -31,6 +33,12 @@ import {
 } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import {
+  doesPurchaseMatchScope,
+  getDefaultCreateTypeForScope,
+  resolveScopedFilter,
+  ScopedProcurementView,
+} from '../../lib/procurementNavigation';
+import {
   canManageProcurementDocType,
   getDocumentActionPermissions,
   isDeveloperPortal,
@@ -54,7 +62,15 @@ import {
   Shop,
   Supplier,
 } from '../../types';
+import {
+  formatDDMMYYYY,
+  getPrnStatusDisplayLabel,
+  getPrnStatusTabBucket,
+  isDateInRange,
+  PrnStatusTab,
+} from '../../lib/erpViews';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
+import { PurchaseRequisitionNewPage } from './PurchaseRequisitionNewPage';
 
 export interface PurchasesOverrideShopData {
   shop: Shop;
@@ -356,12 +372,14 @@ function getStatusBadgeMeta(
 export const PurchasesAndSuppliers: React.FC<{
   initialSubTab?: 'purchases' | 'suppliers';
   initialTypeFilter?: DocFilterKey;
+  scopedView?: ScopedProcurementView;
   overrideShopData?: PurchasesOverrideShopData | null;
   developerMode?: boolean;
   onActionComplete?: () => Promise<void> | void;
 }> = ({
   initialSubTab = 'purchases',
   initialTypeFilter = 'ALL',
+  scopedView,
   overrideShopData,
   developerMode = false,
   onActionComplete,
@@ -369,12 +387,25 @@ export const PurchasesAndSuppliers: React.FC<{
   const { activeShopData, session, language, refreshActiveShop } = useApp();
   const effectiveShopData = overrideShopData || activeShopData;
   const isDeveloper = isDeveloperPortal(session, developerMode);
-  const [subTab, setSubTab] = useState<'purchases' | 'suppliers'>(initialSubTab);
-  const [typeFilter, setTypeFilter] = useState<DocFilterKey>(initialTypeFilter);
+  const [subTab, setSubTab] = useState<'purchases' | 'suppliers'>(
+    scopedView ? 'purchases' : initialSubTab
+  );
+  const [typeFilter, setTypeFilter] = useState<DocFilterKey>(
+    resolveScopedFilter(initialTypeFilter, scopedView)
+  );
+  const [poStatusFilter, setPoStatusFilter] = useState<
+    'all' | 'ordered' | 'partially_received' | 'received' | 'cancelled'
+  >('all');
+  const [prnNewMode, setPrnNewMode] = useState<null | 'PR' | 'PR_CASH'>(null);
+  const [prnFromDate, setPrnFromDate] = useState('');
+  const [prnToDate, setPrnToDate] = useState('');
+  const [prnStatusTab, setPrnStatusTab] = useState<PrnStatusTab>('all');
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [errorNotice, setErrorNotice] = useState('');
+  const effectiveSubTab: 'purchases' | 'suppliers' = scopedView ? 'purchases' : subTab;
+  const effectiveTypeFilter: DocFilterKey = resolveScopedFilter(typeFilter, scopedView);
 
   // Custom Invoice Preview Modal
   const [previewDoc, setPreviewDoc] = useState<Purchase | null>(null);
@@ -472,14 +503,24 @@ export const PurchasesAndSuppliers: React.FC<{
     const q = search.trim().toLowerCase();
     return [...purchases]
       .filter((p) => {
-        if (typeFilter === 'PRN_ALL') {
+        if (!doesPurchaseMatchScope(p.type, scopedView)) return false;
+        if (scopedView === 'po' && poStatusFilter !== 'all' && p.status !== poStatusFilter) {
+          return false;
+        }
+        if (scopedView === 'prn') {
+          if (!isDateInRange(p.date, prnFromDate, prnToDate)) return false;
+          if (prnStatusTab !== 'all' && getPrnStatusTabBucket(p.status) !== prnStatusTab) {
+            return false;
+          }
+        }
+        if (effectiveTypeFilter === 'PRN_ALL') {
           if (p.type !== 'PR' && p.type !== 'PR_CASH') return false;
-        } else if (typeFilter === 'GR_ALL') {
+        } else if (effectiveTypeFilter === 'GR_ALL') {
           const isApprovedPrn =
             (p.type === 'PR' || p.type === 'PR_CASH') &&
             (p.status === 'approved' || p.status === 'partially_received');
           if (p.type !== 'GRN' && p.type !== 'PURCHASE' && !isApprovedPrn) return false;
-        } else if (typeFilter === 'MOVEMENTS_ALL') {
+        } else if (effectiveTypeFilter === 'MOVEMENTS_ALL') {
           if (
             p.type !== 'TRANSFER_INBOUND' &&
             p.type !== 'TRANSFER_OUTBOUND' &&
@@ -489,10 +530,10 @@ export const PurchasesAndSuppliers: React.FC<{
           ) {
             return false;
           }
-        } else if (typeFilter !== 'ALL') {
-          if (typeFilter === 'RETURN_OUTWARD') {
+        } else if (effectiveTypeFilter !== 'ALL') {
+          if (effectiveTypeFilter === 'RETURN_OUTWARD') {
             if (p.type !== 'RETURN_OUTWARD' && p.type !== 'RETURN') return false;
-          } else if (p.type !== typeFilter) {
+          } else if (p.type !== effectiveTypeFilter) {
             return false;
           }
         }
@@ -510,7 +551,7 @@ export const PurchasesAndSuppliers: React.FC<{
         );
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [purchases, typeFilter, search]);
+  }, [purchases, scopedView, poStatusFilter, prnFromDate, prnToDate, prnStatusTab, effectiveTypeFilter, search]);
 
   const workflowCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -575,7 +616,11 @@ export const PurchasesAndSuppliers: React.FC<{
   const canUseSuppliers = isShopModuleEnabled(shop, 'suppliers');
 
   const openNewDocModal = (presetType?: PurchaseDocumentType) => {
-    const requestedType = presetType || (isDeveloper ? 'PO' : 'PR');
+    const rawRequested =
+      presetType || getDefaultCreateTypeForScope(scopedView, isDeveloper);
+    const requestedType = doesPurchaseMatchScope(rawRequested, scopedView)
+      ? rawRequested
+      : getDefaultCreateTypeForScope(scopedView, isDeveloper);
     const chosenType = canManageProcurementDocType(requestedType, isDeveloper)
       ? requestedType
       : 'PR';
@@ -1160,38 +1205,412 @@ export const PurchasesAndSuppliers: React.FC<{
     );
   });
 
+  if (scopedView === 'prn' && prnNewMode) {
+    return (
+      <PurchaseRequisitionNewPage
+        shop={shop}
+        products={purchaseEligibleProducts}
+        existingPurchases={purchases}
+        session={session}
+        language={language}
+        docType={prnNewMode}
+        onBack={() => setPrnNewMode(null)}
+        onCreated={async (created) => {
+          setPrnNewMode(null);
+          await syncWorkspace();
+          setNotice(
+            language === 'bn'
+              ? `রিকুইজিশন ${created.referenceNo} সফলভাবে সাবমিট হয়েছে।`
+              : `Purchase Requisition ${created.referenceNo} submitted successfully.`
+          );
+          if (openInvoiceAfterSave) {
+            setPreviewDoc(created);
+          }
+        }}
+      />
+    );
+  }
+
+  const allPrnDocs = purchases.filter((p) => p.type === 'PR' || p.type === 'PR_CASH');
+  const prnTabCounts: Record<PrnStatusTab, number> = {
+    all: allPrnDocs.length,
+    open: allPrnDocs.filter((p) => getPrnStatusTabBucket(p.status) === 'open').length,
+    approved: allPrnDocs.filter((p) => getPrnStatusTabBucket(p.status) === 'approved').length,
+    partially_ordered: allPrnDocs.filter((p) => getPrnStatusTabBucket(p.status) === 'partially_ordered').length,
+    closed: allPrnDocs.filter((p) => getPrnStatusTabBucket(p.status) === 'closed').length,
+  };
+
   return (
     <div className="space-y-5">
       {/* Main Workspace (hidden on print when invoice modal is active) */}
       <div className={`space-y-5 ${previewDoc ? 'no-print' : ''}`}>
+        {scopedView === 'prn' ? (
+          <div className="space-y-4">
+            {/* Dark Navy Header Banner matching Screenshot */}
+            <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
+              <div className="bg-[#0F172A] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-white shrink-0">
+                    <ClipboardList className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg font-display font-bold text-white leading-tight">
+                      {language === 'bn' ? 'পারচেজ রিকুইজিশন (PRN)' : 'Purchase Requisition'}
+                    </h2>
+                    <div className="text-xs font-mono-num text-slate-300 mt-0.5">
+                      {filteredPurchases.length} {language === 'bn' ? 'টি ফলাফল' : 'results'}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportRowsToExcel(
+                      filteredPurchases.map((p) => ({
+                        PRNo: p.referenceNo,
+                        Date: formatDDMMYYYY(p.date),
+                        Subject: p.supplierName || p.note || 'Purchase Requisition',
+                        Department: p.department || 'Operation',
+                        Location: p.warehouseTo || warehouses[0],
+                        ItemCount: p.items.length,
+                        Status: getPrnStatusDisplayLabel(p.status, language === 'bn'),
+                      })),
+                      'PRN',
+                      `${shop.shopCode}-prn-${todayISO()}`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Excel</span>
+                </button>
+              </div>
+
+              {/* Action Row matching Screenshot */}
+              <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center gap-2.5 bg-slate-50/70">
+                <button
+                  type="button"
+                  onClick={() => setPrnNewMode('PR')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0F766E] hover:bg-[#0D5F59] text-white transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{language === 'bn' ? 'নতুন যোগ করুন' : 'Add New'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrnNewMode('PR_CASH')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#15803D] hover:bg-[#166534] text-white transition-colors whitespace-nowrap"
+                >
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>
+                    {language === 'bn' ? 'পারচেজ রিকুইজিশন: নগদ' : 'Purchase Requisition: Cash'}
+                  </span>
+                </button>
+                <div className="ml-auto flex items-center gap-1.5">
+                  {[
+                    { key: 'PRN_ALL' as DocFilterKey, label: language === 'bn' ? 'সব' : 'All Types' },
+                    { key: 'PR' as DocFilterKey, label: 'PRN' },
+                    { key: 'PR_CASH' as DocFilterKey, label: language === 'bn' ? 'নগদ PRN' : 'Cash PRN' },
+                  ].map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      onClick={() => setTypeFilter(f.key)}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                        effectiveTypeFilter === f.key
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Filter & Date Range Bar */}
+              <div className="px-5 py-4 space-y-3">
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="flex-1 min-w-[220px] max-w-md">
+                    <label className="sr-only">Search</label>
+                    <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 focus-within:border-[#133463] focus-within:bg-white">
+                      <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder={
+                          language === 'bn'
+                            ? 'PR নম্বর, বিষয়, বিভাগ খুঁজুন...'
+                            : 'Search PR No, subject, department...'
+                        }
+                        className="w-full text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      From Date
+                    </label>
+                    <input
+                      type="date"
+                      value={prnFromDate}
+                      onChange={(e) => setPrnFromDate(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#133463] focus:bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                      To Date
+                    </label>
+                    <input
+                      type="date"
+                      value={prnToDate}
+                      onChange={(e) => setPrnToDate(e.target.value)}
+                      className="px-3 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#133463] focus:bg-white"
+                    />
+                  </div>
+                  {(search || prnFromDate || prnToDate || prnStatusTab !== 'all') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch('');
+                        setPrnFromDate('');
+                        setPrnToDate('');
+                        setPrnStatusTab('all');
+                        setTypeFilter('PRN_ALL');
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors whitespace-nowrap"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {/* Status Filter Tabs with Counts */}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {(
+                    [
+                      { key: 'all', label: language === 'bn' ? 'সকল' : 'All' },
+                      { key: 'open', label: language === 'bn' ? 'খোলা' : 'Open' },
+                      { key: 'approved', label: language === 'bn' ? 'অনুমোদিত' : 'Approved' },
+                      { key: 'partially_ordered', label: language === 'bn' ? 'আংশিক অর্ডার' : 'Partially Ordered' },
+                      { key: 'closed', label: language === 'bn' ? 'বন্ধ' : 'Closed' },
+                    ] as { key: PrnStatusTab; label: string }[]
+                  ).map((tab) => {
+                    const active = prnStatusTab === tab.key;
+                    return (
+                      <button
+                        key={tab.key}
+                        type="button"
+                        onClick={() => setPrnStatusTab(tab.key)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[#1D6FA5] text-white border-[#1D6FA5]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span>{tab.label}</span>
+                        <span
+                          className={`font-mono-num text-[11px] ${
+                            active ? 'text-sky-100' : 'text-slate-500'
+                          }`}
+                        >
+                          {prnTabCounts[tab.key]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {notice && (
+              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                {notice}
+              </div>
+            )}
+            {errorNotice && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900">
+                {errorNotice}
+              </div>
+            )}
+
+            {/* Clean 9-Column PRN Table matching Screenshot */}
+            <div className="erp-card overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold w-10">#</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">PR No</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Date</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Subject</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Department Name</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Location Name</th>
+                      <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Item Count</th>
+                      <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Status</th>
+                      <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredPurchases.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="px-4 py-12 text-center space-y-3">
+                          <div className="text-xs text-slate-500">
+                            {language === 'bn'
+                              ? 'কোনো PRN (পারচেজ রিকুইজিশন) পাওয়া যায়নি।'
+                              : 'No Purchase Requisitions match the current filters.'}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPrnNewMode('PR')}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#0F766E] hover:bg-[#0D5F59] text-white"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>{language === 'bn' ? 'প্রথম PRN তৈরি করুন' : 'Add New PRN'}</span>
+                          </button>
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPurchases.map((p, idx) => {
+                        const bucket = getPrnStatusTabBucket(p.status);
+                        const statusLabel = getPrnStatusDisplayLabel(p.status, language === 'bn');
+                        const perms = getDocumentActionPermissions(p, isDeveloper, language);
+                        const subjectText =
+                          p.supplierName && !p.supplierName.startsWith('Pending')
+                            ? p.supplierName
+                            : p.note || 'Purchase Requisition';
+                        const statusClass =
+                          bucket === 'approved'
+                            ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            : bucket === 'open'
+                              ? 'text-sky-700 bg-sky-50 border-sky-200'
+                              : bucket === 'partially_ordered'
+                                ? 'text-amber-700 bg-amber-50 border-amber-200'
+                                : 'text-rose-700 bg-rose-50 border-rose-200';
+                        return (
+                          <tr key={p.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="px-4 py-3 font-mono-num text-slate-500">{idx + 1}</td>
+                            <td className="px-4 py-3 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {p.referenceNo}
+                            </td>
+                            <td className="px-4 py-3 font-mono-num text-slate-600 whitespace-nowrap">
+                              {formatDDMMYYYY(p.date)}
+                            </td>
+                            <td className="px-4 py-3 text-slate-800 font-medium max-w-[260px] truncate">
+                              {subjectText}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                              {p.department || 'Operation'}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                              {p.warehouseTo || warehouses[0]}
+                            </td>
+                            <td className="px-4 py-3 text-center font-mono-num font-medium text-slate-700">
+                              {p.items.length}
+                            </td>
+                            <td className="px-4 py-3 text-center whitespace-nowrap">
+                              <span
+                                className={`inline-block px-2.5 py-0.5 text-[11px] font-medium rounded-md border ${statusClass}`}
+                              >
+                                {statusLabel}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewDoc(p)}
+                                  title={language === 'bn' ? 'প্রিভিউ / প্রিন্ট' : 'View PRN Document'}
+                                  className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                {perms.canApprovePrn && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => handleApprovePrn(p)}
+                                    title="Approve PRN"
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {perms.canCancelDoc && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCancelReason('');
+                                      setCancelTargetDoc(p);
+                                    }}
+                                    title={language === 'bn' ? 'বাতিল' : 'Cancel PRN'}
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition-colors"
+                                  >
+                                    <Ban className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Top Segmented Header & Quick Procurement Creation */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="erp-segmented">
-            <button
-              type="button"
-              onClick={() => setSubTab('purchases')}
-              className={`erp-segment-btn ${
-                subTab === 'purchases' ? 'erp-segment-active' : 'erp-segment-idle'
-              }`}
-            >
-              {language === 'bn'
-                ? `PO, PRN, GR ও চালান (${purchases.length})`
-                : `PO, PRN, GR & Documents (${purchases.length})`}
-            </button>
-            {canUseSuppliers && (
+          {scopedView === 'po' ? (
+            <div>
+              <h2 className="text-lg font-display font-bold text-slate-900">
+                {language === 'bn'
+                  ? `PO — পারচেজ অর্ডার (${summaryStats.poCount})`
+                  : `PO — Purchase Orders (${summaryStats.poCount})`}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isDeveloper
+                  ? language === 'bn'
+                    ? 'এখানে কেবল PO (পারচেজ অর্ডার) পরিচালনা করা যাবে।'
+                    : 'Manage Purchase Orders (PO) independently.'
+                  : language === 'bn'
+                    ? 'এখানে কেবল PO (পারচেজ অর্ডার) ও অ্যাকশনের স্ট্যাটাস দেখা যাবে।'
+                    : 'Track Purchase Order (PO) status and action progress.'}
+              </p>
+            </div>
+          ) : (
+            <div className="erp-segmented">
               <button
                 type="button"
-                onClick={() => setSubTab('suppliers')}
+                onClick={() => setSubTab('purchases')}
                 className={`erp-segment-btn ${
-                  subTab === 'suppliers' ? 'erp-segment-active' : 'erp-segment-idle'
+                  effectiveSubTab === 'purchases' ? 'erp-segment-active' : 'erp-segment-idle'
                 }`}
               >
                 {language === 'bn'
-                  ? `সরবরাহকারী ও লেজার (${suppliers.length})`
-                  : `Suppliers & Ledger (${suppliers.length})`}
+                  ? `PO, PRN, GR ও চালান (${purchases.length})`
+                  : `PO, PRN, GR & Documents (${purchases.length})`}
               </button>
-            )}
-          </div>
+              {canUseSuppliers && (
+                <button
+                  type="button"
+                  onClick={() => setSubTab('suppliers')}
+                  className={`erp-segment-btn ${
+                    effectiveSubTab === 'suppliers' ? 'erp-segment-active' : 'erp-segment-idle'
+                  }`}
+                >
+                  {language === 'bn'
+                    ? `সরবরাহকারী ও লেজার (${suppliers.length})`
+                    : `Suppliers & Ledger (${suppliers.length})`}
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -1213,8 +1632,8 @@ export const PurchasesAndSuppliers: React.FC<{
                     Due: p.dueAmount,
                     Status: p.status,
                   })),
-                  'Procurement',
-                  `${shop.shopCode}-procurement-${todayISO()}`
+                  scopedView === 'po' ? 'PO' : 'Procurement',
+                  `${shop.shopCode}-${scopedView || 'procurement'}-${todayISO()}`
                 )
               }
               className="erp-btn-secondary"
@@ -1223,9 +1642,9 @@ export const PurchasesAndSuppliers: React.FC<{
               <span>Export Excel</span>
             </button>
 
-            {subTab === 'purchases' ? (
+            {effectiveSubTab === 'purchases' ? (
               <>
-                {canUsePrn && (
+                {canUsePrn && !scopedView && (
                   <button
                     type="button"
                     onClick={() => openNewDocModal('PR')}
@@ -1235,7 +1654,7 @@ export const PurchasesAndSuppliers: React.FC<{
                     <span>+ PRN</span>
                   </button>
                 )}
-                {canUsePo && isDeveloper && (
+                {canUsePo && isDeveloper && (!scopedView || scopedView === 'po') && (
                   <button
                     type="button"
                     onClick={() => openNewDocModal('PO')}
@@ -1245,7 +1664,7 @@ export const PurchasesAndSuppliers: React.FC<{
                     <span>+ PO</span>
                   </button>
                 )}
-                {canUseGr && isDeveloper && (
+                {canUseGr && isDeveloper && !scopedView && (
                   <button
                     type="button"
                     onClick={() => openNewDocModal('GRN')}
@@ -1293,9 +1712,12 @@ export const PurchasesAndSuppliers: React.FC<{
           </div>
         )}
 
-        {subTab === 'purchases' && (
+        {effectiveSubTab === 'purchases' && (
           <div className="space-y-4">
-            {!isDeveloper && (typeFilter === 'PO' || typeFilter === 'PENDING_PUTAWAY' || typeFilter === 'ALL') && (
+            {!isDeveloper &&
+              (effectiveTypeFilter === 'PO' ||
+                effectiveTypeFilter === 'PENDING_PUTAWAY' ||
+                effectiveTypeFilter === 'ALL') && (
               <div className="p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {language === 'bn'
@@ -1307,230 +1729,284 @@ export const PurchasesAndSuppliers: React.FC<{
                 </span>
               </div>
             )}
-            {/* 5-Column Procurement Lifecycle Summary Strip (PRN -> PO -> GR -> Putaway -> Transfers) */}
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-              <button
-                type="button"
-                onClick={() => setTypeFilter('PRN_ALL')}
-                className={`text-left erp-card p-3.5 transition-colors ${
-                  typeFilter === 'PRN_ALL' || typeFilter === 'PR' || typeFilter === 'PR_CASH'
-                    ? 'border-sky-400 ring-1 ring-sky-200'
-                    : 'hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
-                  <span>{language === 'bn' ? '১. PRN (রিকুইজিশন)' : '1. PRN (Requisitions)'}</span>
-                  {summaryStats.openReqCount > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-sky-100 text-sky-800 rounded">
-                      {summaryStats.openReqCount} open
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-xl font-display font-bold font-mono-num text-sky-700">
-                    {summaryStats.reqCount}
-                  </span>
-                  <span className="text-xs font-mono-num text-slate-500">
-                    {formatBDT(summaryStats.reqValue, language)}
-                  </span>
-                </div>
-              </button>
 
-              <button
-                type="button"
-                onClick={() => setTypeFilter('PO')}
-                className={`text-left erp-card p-3.5 transition-colors ${
-                  typeFilter === 'PO'
-                    ? 'border-indigo-400 ring-1 ring-indigo-200'
-                    : 'hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
-                  <span>{language === 'bn' ? '২. PO (পারচেজ অর্ডার)' : '2. PO (Purchase Orders)'}</span>
-                  {summaryStats.openPoCount > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-100 text-indigo-800 rounded">
-                      {summaryStats.openPoCount} active
-                    </span>
-                  )}
-                </div>
-                <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-xl font-display font-bold font-mono-num text-indigo-700">
-                    {summaryStats.poCount}
-                  </span>
-                  <span className="text-xs font-mono-num text-slate-500">
-                    {formatBDT(summaryStats.poValue, language)}
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTypeFilter('GR_ALL')}
-                className={`text-left erp-card p-3.5 transition-colors ${
-                  typeFilter === 'GR_ALL' || typeFilter === 'GRN' || typeFilter === 'PURCHASE'
-                    ? 'border-emerald-400 ring-1 ring-emerald-200'
-                    : 'hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-medium text-slate-500">
-                  {language === 'bn' ? '৩. GR / জিআরএন ও ক্রয়' : '3. GR / GRN & Direct'}
-                </div>
-                <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-xl font-display font-bold font-mono-num text-emerald-700">
-                    {summaryStats.grnCount}
-                  </span>
-                  <span className="text-xs font-mono-num text-slate-500">
-                    {formatBDT(summaryStats.grnValue, language)}
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTypeFilter('PENDING_PUTAWAY')}
-                className={`text-left erp-card p-3.5 transition-colors ${
-                  typeFilter === 'PENDING_PUTAWAY'
-                    ? 'border-amber-400 ring-1 ring-amber-200'
-                    : 'hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-medium text-slate-500">
-                  {language === 'bn' ? 'পেন্ডিং পুটঅ্যাওয়ে' : 'Pending Putaway'}
-                </div>
-                <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-xl font-display font-bold font-mono-num text-amber-700">
-                    {summaryStats.putawayCount}
-                  </span>
-                  <span className="text-xs font-mono-num text-slate-500">
-                    {formatBDT(summaryStats.putawayValue, language)}
-                  </span>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setTypeFilter('MOVEMENTS_ALL')}
-                className={`text-left erp-card p-3.5 transition-colors col-span-2 lg:col-span-1 ${
-                  typeFilter === 'MOVEMENTS_ALL'
-                    ? 'border-slate-400 ring-1 ring-slate-200'
-                    : 'hover:border-slate-300'
-                }`}
-              >
-                <div className="text-xs font-medium text-slate-500">
-                  {language === 'bn' ? 'ট্রান্সফার ও রিটার্ন' : 'Transfers & Returns'}
-                </div>
-                <div className="mt-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-xl font-display font-bold font-mono-num text-slate-900">
-                    {summaryStats.moveCount}
-                  </span>
-                  <span className="text-xs font-mono-num text-slate-500">
-                    {formatBDT(summaryStats.moveValue, language)}
-                  </span>
-                </div>
-              </button>
-            </div>
-
-            {/* Organized Workflow Groups & Search Toolbar */}
-            <div className="erp-card p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
+            {scopedView === 'po' ? (
+              <div className="erp-card p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 min-w-[240px] flex-1 max-w-md bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
                   <Search className="w-4 h-4 text-slate-400 shrink-0" />
                   <input
                     type="text"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search PRN / PO / GR ref, challan, party, department..."
+                    placeholder={
+                      language === 'bn'
+                        ? 'PO নম্বর, সরবরাহকারী, গুদাম খুঁজুন...'
+                        : 'Search PO ref, supplier, warehouse...'
+                    }
                     className="w-full text-xs bg-transparent focus:outline-none"
                   />
                 </div>
-
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { key: 'all' as const, label: `${language === 'bn' ? 'সকল PO' : 'All PO'} (${summaryStats.poCount})` },
+                    { key: 'ordered' as const, label: `${language === 'bn' ? 'অর্ডারকৃত' : 'Ordered'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'ordered').length})` },
+                    { key: 'partially_received' as const, label: `${language === 'bn' ? 'আংশিক' : 'Partial'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'partially_received').length})` },
+                    { key: 'received' as const, label: `${language === 'bn' ? 'সম্পন্ন' : 'Received'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'received').length})` },
+                    { key: 'cancelled' as const, label: `${language === 'bn' ? 'বাতিল' : 'Cancelled'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'cancelled').length})` },
+                  ].map((btn) => (
+                    <button
+                      key={btn.key}
+                      type="button"
+                      onClick={() => setPoStatusFilter(btn.key)}
+                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                        poStatusFilter === btn.key
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {btn.label}
+                    </button>
+                  ))}
+                  {isDeveloper && (
+                    <button
+                      type="button"
+                      onClick={() => openNewDocModal('PO')}
+                      className="erp-btn-primary py-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{language === 'bn' ? 'নতুন PO' : 'New Purchase Order (PO)'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* 5-Column Procurement Lifecycle Summary Strip (PRN -> PO -> GR -> Putaway -> Transfers) */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                   <button
                     type="button"
-                    onClick={() => setTypeFilter('ALL')}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-                      typeFilter === 'ALL'
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    onClick={() => setTypeFilter('PRN_ALL')}
+                    className={`text-left erp-card p-3.5 transition-colors ${
+                      effectiveTypeFilter === 'PRN_ALL' || effectiveTypeFilter === 'PR' || effectiveTypeFilter === 'PR_CASH'
+                        ? 'border-sky-400 ring-1 ring-sky-200'
+                        : 'hover:border-slate-300'
                     }`}
                   >
-                    All Documents ({purchases.length})
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
+                      <span>{language === 'bn' ? '১. PRN (রিকুইজিশন)' : '1. PRN (Requisitions)'}</span>
+                      {summaryStats.openReqCount > 0 && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-sky-100 text-sky-800 rounded">
+                          {summaryStats.openReqCount} open
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xl font-display font-bold font-mono-num text-sky-700">
+                        {summaryStats.reqCount}
+                      </span>
+                      <span className="text-xs font-mono-num text-slate-500">
+                        {formatBDT(summaryStats.reqValue, language)}
+                      </span>
+                    </div>
                   </button>
-                  {typeFilter !== 'ALL' &&
-                    typeFilter !== 'PRN_ALL' &&
-                    typeFilter !== 'GR_ALL' &&
-                    typeFilter !== 'MOVEMENTS_ALL' &&
-                    canManageProcurementDocType(typeFilter, isDeveloper) && (
+
+                  <button
+                    type="button"
+                    onClick={() => setTypeFilter('PO')}
+                    className={`text-left erp-card p-3.5 transition-colors ${
+                      effectiveTypeFilter === 'PO'
+                        ? 'border-indigo-400 ring-1 ring-indigo-200'
+                        : 'hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
+                      <span>{language === 'bn' ? '২. PO (পারচেজ অর্ডার)' : '2. PO (Purchase Orders)'}</span>
+                      {summaryStats.openPoCount > 0 && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-100 text-indigo-800 rounded">
+                          {summaryStats.openPoCount} active
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xl font-display font-bold font-mono-num text-indigo-700">
+                        {summaryStats.poCount}
+                      </span>
+                      <span className="text-xs font-mono-num text-slate-500">
+                        {formatBDT(summaryStats.poValue, language)}
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTypeFilter('GR_ALL')}
+                    className={`text-left erp-card p-3.5 transition-colors ${
+                      effectiveTypeFilter === 'GR_ALL' || effectiveTypeFilter === 'GRN' || effectiveTypeFilter === 'PURCHASE'
+                        ? 'border-emerald-400 ring-1 ring-emerald-200'
+                        : 'hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-medium text-slate-500">
+                      {language === 'bn' ? '৩. GR / জিআরএন ও ক্রয়' : '3. GR / GRN & Direct'}
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xl font-display font-bold font-mono-num text-emerald-700">
+                        {summaryStats.grnCount}
+                      </span>
+                      <span className="text-xs font-mono-num text-slate-500">
+                        {formatBDT(summaryStats.grnValue, language)}
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTypeFilter('PENDING_PUTAWAY')}
+                    className={`text-left erp-card p-3.5 transition-colors ${
+                      effectiveTypeFilter === 'PENDING_PUTAWAY'
+                        ? 'border-amber-400 ring-1 ring-amber-200'
+                        : 'hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-medium text-slate-500">
+                      {language === 'bn' ? 'পেন্ডিং পুটঅ্যাওয়ে' : 'Pending Putaway'}
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xl font-display font-bold font-mono-num text-amber-700">
+                        {summaryStats.putawayCount}
+                      </span>
+                      <span className="text-xs font-mono-num text-slate-500">
+                        {formatBDT(summaryStats.putawayValue, language)}
+                      </span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTypeFilter('MOVEMENTS_ALL')}
+                    className={`text-left erp-card p-3.5 transition-colors col-span-2 lg:col-span-1 ${
+                      effectiveTypeFilter === 'MOVEMENTS_ALL'
+                        ? 'border-slate-400 ring-1 ring-slate-200'
+                        : 'hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="text-xs font-medium text-slate-500">
+                      {language === 'bn' ? 'ট্রান্সফার ও রিটার্ন' : 'Transfers & Returns'}
+                    </div>
+                    <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                      <span className="text-xl font-display font-bold font-mono-num text-slate-900">
+                        {summaryStats.moveCount}
+                      </span>
+                      <span className="text-xs font-mono-num text-slate-500">
+                        {formatBDT(summaryStats.moveValue, language)}
+                      </span>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Organized Workflow Groups & Search Toolbar */}
+                <div className="erp-card p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-[240px] flex-1 max-w-md bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
+                      <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search PRN / PO / GR ref, challan, party, department..."
+                        className="w-full text-xs bg-transparent focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => openNewDocModal(typeFilter)}
-                        className="erp-btn-primary py-1.5"
+                        onClick={() => setTypeFilter('ALL')}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                          effectiveTypeFilter === 'ALL'
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>New {getWorkflowLabel(typeFilter, language)}</span>
+                        All Documents ({purchases.length})
                       </button>
-                    )}
-                </div>
-              </div>
+                      {effectiveTypeFilter !== 'ALL' &&
+                        effectiveTypeFilter !== 'PRN_ALL' &&
+                        effectiveTypeFilter !== 'GR_ALL' &&
+                        effectiveTypeFilter !== 'MOVEMENTS_ALL' &&
+                        canManageProcurementDocType(effectiveTypeFilter, isDeveloper) && (
+                          <button
+                            type="button"
+                            onClick={() => openNewDocModal(effectiveTypeFilter)}
+                            className="erp-btn-primary py-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>New {getWorkflowLabel(effectiveTypeFilter, language)}</span>
+                          </button>
+                        )}
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-slate-500">
-                    {language === 'bn'
-                      ? 'প্রকিউরমেন্ট চক্র: PRN → PO → GR / পুটঅ্যাওয়ে'
-                      : 'Procurement Cycle: PRN → PO → GR / Putaway'}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {inboundWorkflows.map((wf) => {
-                      const count = workflowCounts[wf.type] || 0;
-                      const active = typeFilter === wf.type;
-                      return (
-                        <button
-                          key={wf.type}
-                          type="button"
-                          onClick={() => setTypeFilter(wf.type)}
-                          className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-                            active
-                              ? 'bg-emerald-700 text-white border-emerald-700'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {language === 'bn' ? wf.shortLabelBn : wf.shortLabelEn} · {count}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-slate-500">
+                        {language === 'bn'
+                          ? 'প্রকিউরমেন্ট চক্র: PRN → PO → GR / পুটঅ্যাওয়ে'
+                          : 'Procurement Cycle: PRN → PO → GR / Putaway'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {inboundWorkflows.map((wf) => {
+                          const count = workflowCounts[wf.type] || 0;
+                          const active = effectiveTypeFilter === wf.type;
+                          return (
+                            <button
+                              key={wf.type}
+                              type="button"
+                              onClick={() => setTypeFilter(wf.type)}
+                              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-emerald-700 text-white border-emerald-700'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {language === 'bn' ? wf.shortLabelBn : wf.shortLabelEn} · {count}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-medium text-slate-500">
-                    {language === 'bn'
-                      ? 'গুদাম ট্রান্সফার ও রিটার্ন'
-                      : 'Warehouse Transfers & Returns'}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {movementWorkflows.map((wf) => {
-                      const count = workflowCounts[wf.type] || 0;
-                      const active = typeFilter === wf.type;
-                      return (
-                        <button
-                          key={wf.type}
-                          type="button"
-                          onClick={() => setTypeFilter(wf.type)}
-                          className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-                            active
-                              ? 'bg-emerald-700 text-white border-emerald-700'
-                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                          }`}
-                        >
-                          {language === 'bn' ? wf.shortLabelBn : wf.shortLabelEn} · {count}
-                        </button>
-                      );
-                    })}
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-medium text-slate-500">
+                        {language === 'bn'
+                          ? 'গুদাম ট্রান্সফার ও রিটার্ন'
+                          : 'Warehouse Transfers & Returns'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {movementWorkflows.map((wf) => {
+                          const count = workflowCounts[wf.type] || 0;
+                          const active = effectiveTypeFilter === wf.type;
+                          return (
+                            <button
+                              key={wf.type}
+                              type="button"
+                              onClick={() => setTypeFilter(wf.type)}
+                              className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'bg-emerald-700 text-white border-emerald-700'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                              }`}
+                            >
+                              {language === 'bn' ? wf.shortLabelBn : wf.shortLabelEn} · {count}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
-              </div>
-            </div>
+              </>
+            )}
 
             {/* Operations Documents & Invoices Table */}
             <div className="erp-card overflow-hidden">
@@ -1553,24 +2029,28 @@ export const PurchasesAndSuppliers: React.FC<{
                       <tr>
                         <td colSpan={8} className="px-4 py-12 text-center space-y-2.5">
                           <div className="text-xs sm:text-sm text-slate-600">
-                            {language === 'bn'
-                              ? 'এই ক্যাটাগরিতে এখনো কোনো PRN, PO বা GR ডকুমেন্ট নেই।'
-                              : 'No documents recorded for this workflow yet.'}
+                            {scopedView === 'po'
+                              ? language === 'bn'
+                                ? 'এখনো কোনো PO (পারচেজ অর্ডার) পাওয়া যায়নি।'
+                                : 'No PO (Purchase Order) documents found.'
+                              : language === 'bn'
+                                ? 'এই ক্যাটাগরিতে এখনো কোনো PRN, PO বা GR ডকুমেন্ট নেই।'
+                                : 'No documents recorded for this workflow yet.'}
                           </div>
                           {(() => {
                             const emptyTargetType: PurchaseDocumentType =
-                              typeFilter === 'ALL' ||
-                              typeFilter === 'PRN_ALL' ||
-                              typeFilter === 'GR_ALL' ||
-                              typeFilter === 'MOVEMENTS_ALL'
-                                ? typeFilter === 'PRN_ALL'
+                              effectiveTypeFilter === 'ALL' ||
+                              effectiveTypeFilter === 'PRN_ALL' ||
+                              effectiveTypeFilter === 'GR_ALL' ||
+                              effectiveTypeFilter === 'MOVEMENTS_ALL'
+                                ? effectiveTypeFilter === 'PRN_ALL'
                                   ? 'PR'
-                                  : typeFilter === 'GR_ALL'
+                                  : effectiveTypeFilter === 'GR_ALL'
                                     ? 'GRN'
                                     : isDeveloper
                                       ? 'PO'
                                       : 'PR'
-                                : typeFilter;
+                                : effectiveTypeFilter;
                             if (!canManageProcurementDocType(emptyTargetType, isDeveloper)) {
                               return (
                                 <div className="text-xs text-slate-500">
@@ -1588,11 +2068,11 @@ export const PurchasesAndSuppliers: React.FC<{
                               >
                                 <Plus className="w-3.5 h-3.5" />
                                 <span>
-                                  {typeFilter === 'PRN_ALL'
+                                  {effectiveTypeFilter === 'PRN_ALL'
                                     ? '+ Create PRN'
-                                    : typeFilter === 'GR_ALL'
+                                    : effectiveTypeFilter === 'GR_ALL'
                                       ? '+ Create GR / GRN'
-                                      : typeFilter === 'PO'
+                                      : effectiveTypeFilter === 'PO'
                                         ? '+ Create PO'
                                         : isDeveloper
                                           ? 'Create First Document'
@@ -1969,6 +2449,8 @@ export const PurchasesAndSuppliers: React.FC<{
             </div>
           </div>
         )}
+        </>
+        )}
       </div>
 
       {/* NEW OPERATION / DOCUMENT OR CONVERT PRN -> PO MODAL */}
@@ -2028,22 +2510,28 @@ export const PurchasesAndSuppliers: React.FC<{
                   }}
                   className="erp-select disabled:bg-slate-100"
                 >
-                  <optgroup label="Procurement Cycle (PRN → PO → GR)">
+                  <optgroup label={scopedView === 'prn' ? 'PRN Requisition Types' : scopedView === 'po' ? 'Purchase Order' : 'Procurement Cycle (PRN → PO → GR)'}>
                     {inboundWorkflows
-                      .filter((wf) => canManageProcurementDocType(wf.type, isDeveloper))
+                      .filter(
+                        (wf) =>
+                          canManageProcurementDocType(wf.type, isDeveloper) &&
+                          doesPurchaseMatchScope(wf.type, scopedView)
+                      )
                       .map((wf) => (
                         <option key={wf.type} value={wf.type}>
                           {wf.labelEn} {language === 'bn' ? `(${wf.labelBn})` : ''}
                         </option>
                       ))}
                   </optgroup>
-                  <optgroup label="Warehouse Transfers & Returns">
-                    {movementWorkflows.map((wf) => (
-                      <option key={wf.type} value={wf.type}>
-                        {wf.labelEn} {language === 'bn' ? `(${wf.labelBn})` : ''}
-                      </option>
-                    ))}
-                  </optgroup>
+                  {!scopedView && (
+                    <optgroup label="Warehouse Transfers & Returns">
+                      {movementWorkflows.map((wf) => (
+                        <option key={wf.type} value={wf.type}>
+                          {wf.labelEn} {language === 'bn' ? `(${wf.labelBn})` : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
                 </select>
               </div>
               <div>

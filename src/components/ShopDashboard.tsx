@@ -36,6 +36,7 @@ import { GoodsReceiptQueue } from './shop/GoodsReceiptQueue';
 import { HrAndSettings } from './shop/HrAndSettings';
 import { HrHub } from './shop/HrHub';
 import { InventoryHub } from './shop/InventoryHub';
+import { LocationTransfersPanel } from './shop/LocationTransfersPanel';
 import { PosAndInvoices } from './shop/PosAndInvoices';
 import { ProductsAndInventory } from './shop/ProductsAndInventory';
 import { PurchasesAndSuppliers } from './shop/PurchasesAndSuppliers';
@@ -303,11 +304,25 @@ export const ShopDashboard: React.FC = () => {
       case 'inventory':
         return <InventoryHub key="inventory" onNavigate={setActiveNav} />;
       case 'transfers':
-        return <ProductsAndInventory key="transfers" initialSubTab="transfers" />;
+        return <LocationTransfersPanel key="transfers" />;
       case 'prn':
-        return <PurchasesAndSuppliers key="prn" initialSubTab="purchases" initialTypeFilter="PRN_ALL" />;
+        return (
+          <PurchasesAndSuppliers
+            key="prn"
+            initialSubTab="purchases"
+            initialTypeFilter="PRN_ALL"
+            scopedView="prn"
+          />
+        );
       case 'po':
-        return <PurchasesAndSuppliers key="po" initialSubTab="purchases" initialTypeFilter="PO" />;
+        return (
+          <PurchasesAndSuppliers
+            key="po"
+            initialSubTab="purchases"
+            initialTypeFilter="PO"
+            scopedView="po"
+          />
+        );
       case 'gr':
         return <GoodsReceiptQueue key="gr" />;
       case 'purchases':

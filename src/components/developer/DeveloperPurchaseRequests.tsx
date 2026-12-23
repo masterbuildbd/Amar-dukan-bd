@@ -332,12 +332,14 @@ export const DeveloperPurchaseRequests: React.FC<{
                 key={`dev-po-${selectedShopId}`}
                 initialSubTab="purchases"
                 initialTypeFilter="PO"
+                scopedView="po"
                 overrideShopData={shopSnapshots[selectedShopId]}
                 developerMode
                 onActionComplete={loadAllRequests}
               />
             ) : (
               <GoodsReceiptQueue
+                key={`dev-gr-${selectedShopId}`}
                 overrideShopData={shopSnapshots[selectedShopId]}
                 developerMode
                 onActionComplete={loadAllRequests}

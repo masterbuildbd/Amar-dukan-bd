@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  Eye,
   FileText,
   MapPin,
   PackageCheck,
@@ -23,6 +24,11 @@ import {
   updateShopFields,
 } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
+import {
+  formatDDMMYYYY,
+  formatTransferDisplayNo,
+  isDateInRange,
+} from '../../lib/erpViews';
 import {
   formatLocationStockBreakdown,
   getShopLocations,
@@ -53,9 +59,14 @@ export const LocationTransfersPanel: React.FC = () => {
 
   const locations = useMemo(() => getShopLocations(shop, products), [shop, products]);
 
+  const [viewMode, setViewMode] = useState<'out' | 'in' | 'stock'>('out');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [showByItems, setShowByItems] = useState(false);
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | LocationTransferStatus>('all');
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -114,7 +125,7 @@ export const LocationTransfersPanel: React.FC = () => {
   );
 
   const filteredTransfers = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = (appliedSearch || search).trim().toLowerCase();
     return sortedTransfers.filter((tr) => {
       if (statusFilter !== 'all' && tr.status !== statusFilter) return false;
       if (
@@ -124,6 +135,8 @@ export const LocationTransfersPanel: React.FC = () => {
       ) {
         return false;
       }
+      const targetDate = viewMode === 'in' ? tr.receivedDate || tr.date : tr.date;
+      if (!isDateInRange(targetDate, fromDate, toDate)) return false;
       if (!q) return true;
       return (
         tr.transferNumber.toLowerCase().includes(q) ||
@@ -141,7 +154,7 @@ export const LocationTransfersPanel: React.FC = () => {
         )
       );
     });
-  }, [sortedTransfers, statusFilter, locationFilter, search]);
+  }, [sortedTransfers, statusFilter, locationFilter, fromDate, toDate, viewMode, appliedSearch, search]);
 
   const metrics = useMemo(() => {
     const inTransit = locationTransfers.filter(
@@ -459,8 +472,411 @@ export const LocationTransfersPanel: React.FC = () => {
     }
   };
 
+  const renderTransferDirectionStatus = (status: LocationTransferStatus) => {
+    if (status === 'received') return language === 'bn' ? 'রিসিভড' : 'Received';
+    if (status === 'partially_received') return language === 'bn' ? 'আংশিক' : 'Partial';
+    if (status === 'cancelled') return language === 'bn' ? 'বাতিল' : 'Cancelled';
+    return language === 'bn' ? 'পথে' : 'In Transit';
+  };
+
   return (
     <div className="space-y-5">
+      {/* Clean View Switcher: All Transfer-Out | All Transfer-In | Live Stock & Manage */}
+      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+        <div className="erp-segmented">
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('out');
+              setShowByItems(false);
+            }}
+            className={`erp-segment-btn ${viewMode === 'out' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+          >
+            {language === 'bn' ? 'সকল ট্রান্সফার-আউট' : 'All Transfer-Out'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('in');
+              setShowByItems(false);
+            }}
+            className={`erp-segment-btn ${viewMode === 'in' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+          >
+            {language === 'bn' ? 'সকল ট্রান্সফার-ইন' : 'All Transfer-In'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('stock')}
+            className={`erp-segment-btn ${viewMode === 'stock' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+          >
+            {language === 'bn' ? 'লোকেশন স্টক ও সেটআপ' : 'Live Stock & Locations'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageInventory && (
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg('');
+                setShowAddLocation(true);
+              }}
+              className="erp-btn-secondary py-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'নতুন লোকেশন' : 'Add Location'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() =>
+              exportRowsToExcel(
+                sortedTransfers.flatMap((tr) =>
+                  tr.items.map((item) => ({
+                    TransferNo: tr.transferNumber,
+                    SenderInvoice: tr.senderInvoiceNo,
+                    ReceiverInvoice: tr.receiverInvoiceNo,
+                    FromLocation: tr.fromLocation,
+                    ToLocation: tr.toLocation,
+                    Status: tr.status,
+                    ProductCode: item.productCode,
+                    ProductName: item.productNameEn,
+                    Unit: item.unit,
+                    SentQty: item.sentQty,
+                    ReceivedQty: item.receivedQty,
+                    SentBy: tr.sentBy,
+                    SentDate: tr.date,
+                    ReceivedBy: tr.receivedBy || 'Pending',
+                    ReceivedDate: tr.receivedDate || '',
+                  }))
+                ),
+                'LocationTransfers',
+                `${shop.shopCode}-transfers-${todayISO()}`
+              )
+            }
+            className="erp-btn-secondary py-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Excel</span>
+          </button>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2 no-print">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice('')}
+            className="text-emerald-700 hover:underline whitespace-nowrap"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {errorMsg && !showCreateModal && !receiveTarget && !showAddLocation && (
+        <div className="px-4 py-2.5 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-800 no-print">
+          {errorMsg}
+        </div>
+      )}
+
+      {/* DEDICATED SCREENSHOT-MATCHED TRANSFER-OUT & TRANSFER-IN VIEWS */}
+      {(viewMode === 'out' || viewMode === 'in') && (
+        <div className="space-y-4 no-print">
+          <div className="erp-card p-5 space-y-4">
+            <h2 className="text-xl font-display font-bold text-slate-900">
+              {viewMode === 'out'
+                ? language === 'bn'
+                  ? 'সকল ট্রান্সফার-আউট'
+                  : 'All Transfer-Out'
+                : language === 'bn'
+                  ? 'সকল ট্রান্সফার-ইন'
+                  : 'All Transfer-In'}
+            </h2>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="flex-1 min-w-[220px] max-w-sm">
+                <label className="sr-only">Search</label>
+                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 focus-within:border-[#133463]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        setAppliedSearch(search);
+                      }
+                    }}
+                    placeholder="Search"
+                    className="w-full text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  From Date
+                </label>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="px-3 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#133463] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  To Date
+                </label>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="px-3 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#133463] focus:bg-white"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setAppliedSearch(search)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#133463] hover:bg-[#0e274b] text-white transition-colors whitespace-nowrap"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Search</span>
+              </button>
+
+              {canManageInventory && (
+                <button
+                  type="button"
+                  onClick={openNewTransferModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#059669] hover:bg-[#047857] text-white transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowByItems((prev) => !prev)}
+                className="text-xs font-semibold text-[#1D4E89] hover:underline"
+              >
+                {showByItems
+                  ? 'Report: Show Summary List'
+                  : 'Report: Show All By Items'}
+              </button>
+              {(search || appliedSearch || fromDate || toDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch('');
+                    setAppliedSearch('');
+                    setFromDate('');
+                    setToDate('');
+                  }}
+                  className="text-xs text-slate-500 hover:text-slate-900 hover:underline"
+                >
+                  Clear filters
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="erp-card overflow-hidden">
+            <div className="overflow-x-auto">
+              {showByItems ? (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold w-10">#</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">No.</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Item</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">From</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">To</th>
+                      <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">
+                        {viewMode === 'out' ? 'Sent Qty' : 'Received Qty'}
+                      </th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredTransfers.flatMap((tr) =>
+                      tr.items.map((item, iIdx) => ({ tr, item, iIdx }))
+                    ).length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                          No transfer items found.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTransfers
+                        .flatMap((tr, tIdx) =>
+                          tr.items.map((item, iIdx) => ({ tr, tIdx, item, iIdx }))
+                        )
+                        .map(({ tr, tIdx, item }, rowIdx) => (
+                          <tr key={`${tr.id}-${item.productId}-${rowIdx}`} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-3 font-mono-num text-slate-500">{rowIdx + 1}</td>
+                            <td className="px-4 py-3 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {formatTransferDisplayNo(
+                                viewMode === 'out' ? tr.transferNumber : tr.receiverInvoiceNo,
+                                viewMode,
+                                tIdx
+                              )}
+                            </td>
+                            <td className="px-4 py-3 font-medium text-slate-800">
+                              {item.productNameEn}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                              {tr.fromLocation}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                              {tr.toLocation}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {viewMode === 'out' ? item.sentQty : item.receivedQty} {item.unit}
+                            </td>
+                            <td className="px-4 py-3 font-mono-num text-slate-600 whitespace-nowrap">
+                              {formatDDMMYYYY(
+                                viewMode === 'in' ? tr.receivedDate || tr.date : tr.date
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                    )}
+                  </tbody>
+                </table>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold w-10">#</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">No.</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Department Name</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">From</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">To</th>
+                      <th className="px-4 py-3 font-semibold whitespace-nowrap">Date</th>
+                      {viewMode === 'out' && (
+                        <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
+                          Status
+                        </th>
+                      )}
+                      <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
+                        Actions
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredTransfers.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={viewMode === 'out' ? 8 : 7}
+                          className="px-4 py-12 text-center text-slate-500"
+                        >
+                          {viewMode === 'out'
+                            ? language === 'bn'
+                              ? 'কোনো ট্রান্সফার-আউট পাওয়া যায়নি।'
+                              : 'No transfer-out records found.'
+                            : language === 'bn'
+                              ? 'কোনো ট্রান্সফার-ইন পাওয়া যায়নি।'
+                              : 'No transfer-in records found.'}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTransfers.map((tr, idx) => {
+                        const displayNo = formatTransferDisplayNo(
+                          viewMode === 'out' ? tr.transferNumber : tr.receiverInvoiceNo,
+                          viewMode,
+                          idx
+                        );
+                        const canReceive =
+                          canManageInventory &&
+                          (tr.status === 'in_transit' || tr.status === 'partially_received');
+                        return (
+                          <tr key={tr.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="px-4 py-3 font-mono-num text-slate-500">{idx + 1}</td>
+                            <td className="px-4 py-3 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {displayNo}
+                            </td>
+                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                              Operation
+                            </td>
+                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                              {tr.fromLocation}
+                            </td>
+                            <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                              {tr.toLocation}
+                            </td>
+                            <td className="px-4 py-3 font-mono-num text-slate-600 whitespace-nowrap">
+                              {formatDDMMYYYY(
+                                viewMode === 'in' ? tr.receivedDate || tr.date : tr.date
+                              )}
+                            </td>
+                            {viewMode === 'out' && (
+                              <td className="px-4 py-3 text-center whitespace-nowrap">
+                                <span
+                                  className={`text-xs font-medium ${
+                                    tr.status === 'received'
+                                      ? 'text-slate-900 font-semibold'
+                                      : tr.status === 'cancelled'
+                                        ? 'text-rose-700'
+                                        : 'text-amber-700'
+                                  }`}
+                                >
+                                  {renderTransferDirectionStatus(tr.status)}
+                                </span>
+                              </td>
+                            )}
+                            <td className="px-4 py-3 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setInvoicePreview({
+                                      transfer: tr,
+                                      copy: viewMode === 'out' ? 'sender' : 'receiver',
+                                    })
+                                  }
+                                  title={
+                                    viewMode === 'out'
+                                      ? 'View Transfer-Out Invoice'
+                                      : 'View Transfer-In Invoice'
+                                  }
+                                  className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                {viewMode === 'in' && canReceive && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openReceiveModal(tr)}
+                                    title="Confirm Receive"
+                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {viewMode === 'stock' && (
+      <div className="space-y-5">
       {/* Header Toolbar */}
       <div className="erp-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 no-print">
         <div>
@@ -988,6 +1404,8 @@ export const LocationTransfersPanel: React.FC = () => {
           </table>
         </div>
       </div>
+      </div>
+      )}
 
       {/* ADD LOCATION MODAL */}
       {showAddLocation && (
