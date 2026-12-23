@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Bell,
   Boxes,
   Building2,
@@ -11,12 +13,14 @@ import {
   DatabaseBackup,
   Download,
   Edit3,
+  FileText,
   FlaskConical,
   KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   Package,
+  PackageCheck,
   Plus,
   RefreshCw,
   Search,
@@ -75,6 +79,11 @@ type DevTab =
   | 'overview'
   | 'shops'
   | 'products'
+  | 'prnControl'
+  | 'poControl'
+  | 'grnControl'
+  | 'transferOutControl'
+  | 'transferInControl'
   | 'purchaseRequests'
   | 'managers'
   | 'subscriptions'
@@ -706,16 +715,44 @@ export const DeveloperDashboard: React.FC = () => {
       show: hasPlatformPermission(session, 'products.manage_any') || hasPlatformPermission(session, 'products.permissions'),
     },
     {
-      id: 'purchaseRequests',
-      label: language === 'bn' ? 'PRN, PO ও GRN কন্ট্রোল' : 'PRN, PO & GRN Control',
-      group: language === 'bn' ? 'ক্যাটালগ ও টিম' : 'Catalog & Access',
+      id: 'prnControl',
+      label: language === 'bn' ? 'PRN অনুমোদন' : 'PRN Approval',
+      group: language === 'bn' ? 'অপারেশন ও ট্রান্সফার' : 'Operations & Transfers',
       icon: <ClipboardList className="w-4 h-4 shrink-0" />,
+      show: hasPlatformPermission(session, 'shops.view'),
+    },
+    {
+      id: 'poControl',
+      label: language === 'bn' ? 'PO অ্যাকশন' : 'PO Actions',
+      group: language === 'bn' ? 'অপারেশন ও ট্রান্সফার' : 'Operations & Transfers',
+      icon: <FileText className="w-4 h-4 shrink-0" />,
+      show: hasPlatformPermission(session, 'shops.view'),
+    },
+    {
+      id: 'grnControl',
+      label: language === 'bn' ? 'GRN অ্যাকশন' : 'GRN Actions',
+      group: language === 'bn' ? 'অপারেশন ও ট্রান্সফার' : 'Operations & Transfers',
+      icon: <PackageCheck className="w-4 h-4 shrink-0" />,
+      show: hasPlatformPermission(session, 'shops.view'),
+    },
+    {
+      id: 'transferOutControl',
+      label: language === 'bn' ? 'লোকেশন ট্রান্সফার আউট' : 'Location Transfer Out',
+      group: language === 'bn' ? 'অপারেশন ও ট্রান্সফার' : 'Operations & Transfers',
+      icon: <ArrowUpFromLine className="w-4 h-4 shrink-0" />,
+      show: hasPlatformPermission(session, 'shops.view'),
+    },
+    {
+      id: 'transferInControl',
+      label: language === 'bn' ? 'লোকেশন ট্রান্সফার ইন' : 'Location Transfer In',
+      group: language === 'bn' ? 'অপারেশন ও ট্রান্সফার' : 'Operations & Transfers',
+      icon: <ArrowDownToLine className="w-4 h-4 shrink-0" />,
       show: hasPlatformPermission(session, 'shops.view'),
     },
     {
       id: 'managers',
       label: language === 'bn' ? 'ম্যানেজার ও এইচআর' : 'Managers & HR Users',
-      group: language === 'bn' ? 'ক্যাটালগ ও টিম' : 'Catalog & Access',
+      group: language === 'bn' ? 'টিম ও অ্যাক্সেস' : 'Team & Access',
       icon: <Users className="w-4 h-4 shrink-0" />,
       show: isRootDev,
     },
@@ -1052,11 +1089,31 @@ export const DeveloperDashboard: React.FC = () => {
                   {hasPlatformPermission(session, 'shops.view') && (
                     <button
                       type="button"
-                      onClick={() => setTab('purchaseRequests')}
+                      onClick={() => setTab('grnControl')}
                       className="erp-btn-secondary"
                     >
-                      <ClipboardList className="w-3.5 h-3.5" />
-                      <span>{language === 'bn' ? 'PRN, PO ও GRN' : 'PRN, PO & GRN'}</span>
+                      <PackageCheck className="w-3.5 h-3.5" />
+                      <span>{language === 'bn' ? 'GRN অ্যাকশন' : 'GRN Actions'}</span>
+                    </button>
+                  )}
+                  {hasPlatformPermission(session, 'shops.view') && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('transferOutControl')}
+                      className="erp-btn-secondary"
+                    >
+                      <ArrowUpFromLine className="w-3.5 h-3.5" />
+                      <span>{language === 'bn' ? 'ট্রান্সফার আউট' : 'Transfer Out'}</span>
+                    </button>
+                  )}
+                  {hasPlatformPermission(session, 'shops.view') && (
+                    <button
+                      type="button"
+                      onClick={() => setTab('transferInControl')}
+                      className="erp-btn-secondary"
+                    >
+                      <ArrowDownToLine className="w-3.5 h-3.5" />
+                      <span>{language === 'bn' ? 'ট্রান্সফার ইন' : 'Transfer In'}</span>
                     </button>
                   )}
                   {isRootDev && (
@@ -1840,9 +1897,28 @@ export const DeveloperDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* DEVELOPER PURCHASE REQUEST (PRN) APPROVAL QUEUE */}
-          {tab === 'purchaseRequests' && (
-            <DeveloperPurchaseRequests shops={accessibleShops} />
+          {/* DEVELOPER OPERATIONS & TRANSFERS CONTROL */}
+          {(tab === 'purchaseRequests' ||
+            tab === 'prnControl' ||
+            tab === 'poControl' ||
+            tab === 'grnControl' ||
+            tab === 'transferOutControl' ||
+            tab === 'transferInControl') && (
+            <DeveloperPurchaseRequests
+              shops={accessibleShops}
+              initialMode={
+                tab === 'poControl'
+                  ? 'po'
+                  : tab === 'grnControl'
+                    ? 'grn'
+                    : tab === 'transferOutControl'
+                      ? 'transfer_out'
+                      : tab === 'transferInControl'
+                        ? 'transfer_in'
+                        : 'prn'
+              }
+              lockedMode={tab !== 'purchaseRequests'}
+            />
           )}
 
           {/* PLATFORM AUDIT & SUBSCRIPTION NOTIFICATIONS */}

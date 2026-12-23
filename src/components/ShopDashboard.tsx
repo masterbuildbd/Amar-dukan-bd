@@ -576,28 +576,30 @@ export const ShopDashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleLoadAllDemoData}
-              disabled={seedingDemo}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg transition-colors whitespace-nowrap"
-              title={
-                language === 'bn'
-                  ? 'PRN, PO, GRN, ট্রান্সফার ও HR এর জন্য ডেমো ডাটা লোড করুন'
-                  : 'Load demo data for PRN, PO, GRN, Transfers & HR'
-              }
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>
-                {seedingDemo
-                  ? language === 'bn'
-                    ? 'লোড হচ্ছে...'
-                    : 'Loading...'
-                  : language === 'bn'
-                    ? 'ডেমো ডাটা'
-                    : 'Demo Data'}
-              </span>
-            </button>
+            {session.isDemo && (
+              <button
+                type="button"
+                onClick={handleLoadAllDemoData}
+                disabled={seedingDemo}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 rounded-lg transition-colors whitespace-nowrap"
+                title={
+                  language === 'bn'
+                    ? 'PRN, PO, GRN, ট্রান্সফার ও HR এর জন্য ডেমো ডাটা লোড করুন'
+                    : 'Load demo data for PRN, PO, GRN, Transfers & HR'
+                }
+              >
+                <Database className="w-3.5 h-3.5" />
+                <span>
+                  {seedingDemo
+                    ? language === 'bn'
+                      ? 'লোড হচ্ছে...'
+                      : 'Loading...'
+                    : language === 'bn'
+                      ? 'ডেমো ডাটা'
+                      : 'Demo Data'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setActiveNav('notifications')}

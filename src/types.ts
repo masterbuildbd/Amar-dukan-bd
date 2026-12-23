@@ -296,6 +296,11 @@ export interface LocationTransferItem {
   productNameEn: string;
   productNameBn?: string;
   productCode: string;
+  receiptId?: string;
+  categoryName?: string;
+  brandName?: string;
+  packingSize?: string;
+  receiptDate?: string;
   unit: string;
   baseUnit: string;
   sentQty: number;
@@ -312,6 +317,7 @@ export interface LocationTransfer {
   transferNumber: string;
   senderInvoiceNo: string;
   receiverInvoiceNo: string;
+  departmentName?: string;
   fromLocation: string;
   toLocation: string;
   items: LocationTransferItem[];

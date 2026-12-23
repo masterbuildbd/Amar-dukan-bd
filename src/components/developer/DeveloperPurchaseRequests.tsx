@@ -24,7 +24,10 @@ import {
   Supplier,
 } from '../../types';
 import { GoodsReceiptQueue } from '../shop/GoodsReceiptQueue';
+import { LocationTransfersPanel } from '../shop/LocationTransfersPanel';
 import { PurchasesAndSuppliers } from '../shop/PurchasesAndSuppliers';
+
+export type DeveloperOpsMode = 'prn' | 'po' | 'grn' | 'transfer_out' | 'transfer_in';
 
 interface CrossShopPrn {
   shop: Shop;
@@ -44,12 +47,18 @@ interface LoadedShopData {
 
 export const DeveloperPurchaseRequests: React.FC<{
   shops: Shop[];
-}> = ({ shops }) => {
+  initialMode?: DeveloperOpsMode;
+  lockedMode?: boolean;
+}> = ({ shops, initialMode = 'prn', lockedMode = false }) => {
   const { session, language } = useApp();
   const [items, setItems] = useState<CrossShopPrn[]>([]);
   const [shopSnapshots, setShopSnapshots] = useState<Record<string, LoadedShopData>>({});
-  const [activeMode, setActiveMode] = useState<'prn' | 'po' | 'grn'>('prn');
+  const [activeMode, setActiveMode] = useState<DeveloperOpsMode>(initialMode);
   const [selectedShopId, setSelectedShopId] = useState<string>(shops[0]?.id || '');
+
+  useEffect(() => {
+    setActiveMode(initialMode);
+  }, [initialMode]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -119,6 +128,18 @@ export const DeveloperPurchaseRequests: React.FC<{
       (sum, s) => sum + s.purchases.filter((p) => p.status === 'pending_putaway').length,
       0
     );
+    const pendingTransfersIn = allSnaps.reduce(
+      (sum, s) =>
+        sum +
+        s.locationTransfers.filter(
+          (tr) => tr.status === 'in_transit' || tr.status === 'partially_received'
+        ).length,
+      0
+    );
+    const totalTransfersOut = allSnaps.reduce(
+      (sum, s) => sum + s.locationTransfers.length,
+      0
+    );
     return {
       all: items.length,
       requisition: items.filter((i) => i.doc.status === 'requisition').length,
@@ -129,6 +150,8 @@ export const DeveloperPurchaseRequests: React.FC<{
       cancelled: items.filter((i) => i.doc.status === 'cancelled').length,
       openPos,
       pendingPutaway,
+      pendingTransfersIn,
+      totalTransfersOut,
     };
   }, [items, shopSnapshots]);
 
@@ -224,32 +247,65 @@ export const DeveloperPurchaseRequests: React.FC<{
 
   return (
     <div className="space-y-3">
-      {activeMode === 'grn' ? (
+      {activeMode === 'po' || activeMode === 'grn' || activeMode === 'transfer_out' || activeMode === 'transfer_in' ? (
         <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="erp-segmented">
-              <button
-                type="button"
-                onClick={() => setActiveMode('prn')}
-                className="erp-segment-btn erp-segment-idle whitespace-nowrap"
-              >
-                PRN Approval ({counts.requisition})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveMode('po')}
-                className="erp-segment-btn erp-segment-idle whitespace-nowrap"
-              >
-                PO Actions ({counts.openPos})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveMode('grn')}
-                className="erp-segment-btn erp-segment-active whitespace-nowrap"
-              >
-                GRN Actions
-              </button>
-            </div>
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
+            {lockedMode ? (
+              <>
+                <span className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                  {activeMode === 'po'
+                    ? language === 'bn' ? 'PO অ্যাকশন ও Putaway কন্ট্রোল · Developer' : 'PO Actions & Putaway Control · Developer'
+                    : activeMode === 'grn'
+                      ? language === 'bn' ? 'GRN রিসিভ কন্ট্রোল — Developer' : 'GRN Receiving Control · Developer'
+                      : activeMode === 'transfer_out'
+                        ? language === 'bn' ? 'লোকেশন ট্রান্সফার আউট — Developer' : 'Location Transfer Out Control · Developer'
+                        : language === 'bn' ? 'লোকেশন ট্রান্সফার ইন — Developer' : 'Location Transfer In Control · Developer'}
+                </span>
+                {activeMode === 'po' && counts.pendingPutaway > 0 && (
+                  <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-amber-50 border border-amber-200 text-amber-800 whitespace-nowrap">
+                    {counts.pendingPutaway} Pending Putaway
+                  </span>
+                )}
+              </>
+            ) : (
+              <div className="erp-segmented overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('prn')}
+                  className="erp-segment-btn erp-segment-idle whitespace-nowrap"
+                >
+                  PRN ({counts.requisition})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('po')}
+                  className={`erp-segment-btn whitespace-nowrap ${activeMode === 'po' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+                >
+                  PO ({counts.openPos})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('grn')}
+                  className={`erp-segment-btn whitespace-nowrap ${activeMode === 'grn' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+                >
+                  GRN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('transfer_out')}
+                  className={`erp-segment-btn whitespace-nowrap ${activeMode === 'transfer_out' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+                >
+                  Transfer Out ({counts.totalTransfersOut})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('transfer_in')}
+                  className={`erp-segment-btn whitespace-nowrap ${activeMode === 'transfer_in' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+                >
+                  Transfer In ({counts.pendingTransfersIn})
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
@@ -263,14 +319,32 @@ export const DeveloperPurchaseRequests: React.FC<{
             >
               {shops.map((s) => {
                 const snap = shopSnapshots[s.id];
-                const openPo = snap
-                  ? snap.purchases.filter(
-                      (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
-                    ).length
-                  : 0;
+                const badgeText =
+                  activeMode === 'transfer_in'
+                    ? (() => {
+                        const c = snap
+                          ? snap.locationTransfers.filter(
+                              (tr) => tr.status === 'in_transit' || tr.status === 'partially_received'
+                            ).length
+                          : 0;
+                        return c > 0 ? ` · ${c} Pending` : '';
+                      })()
+                    : activeMode === 'transfer_out'
+                      ? (() => {
+                          const c = snap ? snap.locationTransfers.length : 0;
+                          return c > 0 ? ` · ${c} Out` : '';
+                        })()
+                      : (() => {
+                          const openPo = snap
+                            ? snap.purchases.filter(
+                                (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
+                              ).length
+                            : 0;
+                          return openPo > 0 ? ` · ${openPo} Open PO` : '';
+                        })();
                 return (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.shopCode}){openPo > 0 ? ` · ${openPo} Open PO` : ''}
+                    {s.name} ({s.shopCode}){badgeText}
                   </option>
                 );
               })}
@@ -290,48 +364,56 @@ export const DeveloperPurchaseRequests: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-display font-bold text-slate-900">
-              {activeMode === 'po'
-                ? language === 'bn'
-                  ? 'পারচেজ অর্ডার (PO Actions ও Putaway) — Developer'
-                  : 'Purchase Orders (PO Actions & Putaway) — Developer'
-                : language === 'bn'
-                  ? 'পারচেজ রিকোয়েস্ট (PRN) অনুমোদন'
-                  : 'Purchase Requests (PRN Approval)'}
+              {language === 'bn'
+                ? 'পারচেজ রিকোয়েস্ট (PRN) অনুমোদন'
+                : 'Purchase Requests (PRN Approval)'}
             </h2>
             <p className="text-xs text-slate-500">
-              {activeMode === 'po'
-                ? language === 'bn'
-                  ? 'শপ ওনার শুধু PO ও অ্যাকশনের Status দেখবেন। এখান থেকে নতুন PO তৈরি, PRN থেকে PO, Putaway, Receive GR ও Cancel করুন।'
-                  : 'Shop Owners can only view PO action status. Create POs, convert PRNs, stage Putaway, Receive GR, or Cancel POs here.'
-                : language === 'bn'
-                  ? 'শপ থেকে আসা অর্ডার রিকোয়েস্ট যাচাই করে সাপ্লায়ার নির্ধারণ ও অনুমোদন করুন।'
-                  : 'Review shop purchase requests, assign the supplier, and approve them into the PO/GRN queue.'}
+              {language === 'bn'
+                ? 'শপ থেকে আসা অর্ডার রিকোয়েস্ট যাচাই করে সাপ্লায়ার নির্ধারণ ও অনুমোদন করুন।'
+                : 'Review shop purchase requests, assign the supplier, and approve them into the PO/GRN queue.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="erp-segmented">
-              <button
-                type="button"
-                onClick={() => setActiveMode('prn')}
-                className={`erp-segment-btn ${activeMode === 'prn' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-              >
-                PRN Approval ({counts.requisition})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveMode('po')}
-                className={`erp-segment-btn ${activeMode === 'po' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-              >
-                PO Actions ({counts.openPos})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveMode('grn')}
-                className="erp-segment-btn erp-segment-idle"
-              >
-                GRN Actions
-              </button>
-            </div>
+            {!lockedMode && (
+              <div className="erp-segmented overflow-x-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('prn')}
+                  className="erp-segment-btn whitespace-nowrap erp-segment-active"
+                >
+                  PRN ({counts.requisition})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('po')}
+                  className="erp-segment-btn whitespace-nowrap erp-segment-idle"
+                >
+                  PO ({counts.openPos})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('grn')}
+                  className="erp-segment-btn erp-segment-idle whitespace-nowrap"
+                >
+                  GRN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('transfer_out')}
+                  className="erp-segment-btn erp-segment-idle whitespace-nowrap"
+                >
+                  Transfer Out ({counts.totalTransfersOut})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveMode('transfer_in')}
+                  className="erp-segment-btn erp-segment-idle whitespace-nowrap"
+                >
+                  Transfer In ({counts.pendingTransfersIn})
+                </button>
+              </div>
+            )}
             <button
               type="button"
               onClick={loadAllRequests}
@@ -345,44 +427,15 @@ export const DeveloperPurchaseRequests: React.FC<{
         </div>
       )}
 
-      {activeMode === 'po' || activeMode === 'grn' ? (
+      {activeMode === 'po' || activeMode === 'grn' || activeMode === 'transfer_out' || activeMode === 'transfer_in' ? (
         <div className="space-y-3">
-          {activeMode === 'po' && (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="text-xs font-semibold text-slate-700">
-                  {language === 'bn' ? 'শপ নির্বাচন করুন:' : 'Select Shop:'}
-                </label>
-                <select
-                  value={selectedShopId}
-                  onChange={(e) => setSelectedShopId(e.target.value)}
-                  className="erp-select text-xs max-w-sm"
-                >
-                  {shops.map((s) => {
-                    const snap = shopSnapshots[s.id];
-                    const openPo = snap
-                      ? snap.purchases.filter(
-                          (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
-                        ).length
-                      : 0;
-                    return (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.shopCode}){openPo > 0 ? ` · ${openPo} Open PO` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-              {counts.pendingPutaway > 0 && (
-                <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
-                  {counts.pendingPutaway} Pending Putaway across shops
-                </span>
-              )}
-            </div>
-          )}
           {loading && (!selectedShopId || !shopSnapshots[selectedShopId]) ? (
             <div className="erp-card p-10 text-center text-xs text-slate-500">
-              {activeMode === 'po' ? 'Loading shop PO & procurement workspace...' : 'Loading shop GRN queue...'}
+              {activeMode === 'po'
+                ? 'Loading shop PO & procurement workspace...'
+                : activeMode === 'grn'
+                  ? 'Loading shop GRN queue...'
+                  : 'Loading shop location transfers...'}
             </div>
           ) : selectedShopId && shopSnapshots[selectedShopId] ? (
             activeMode === 'po' ? (
@@ -395,9 +448,17 @@ export const DeveloperPurchaseRequests: React.FC<{
                 developerMode
                 onActionComplete={loadAllRequests}
               />
-            ) : (
+            ) : activeMode === 'grn' ? (
               <GoodsReceiptQueue
                 key={`dev-gr-${selectedShopId}`}
+                overrideShopData={shopSnapshots[selectedShopId]}
+                developerMode
+                onActionComplete={loadAllRequests}
+              />
+            ) : (
+              <LocationTransfersPanel
+                key={`dev-${activeMode}-${selectedShopId}`}
+                scopedView={activeMode === 'transfer_out' ? 'out' : 'in'}
                 overrideShopData={shopSnapshots[selectedShopId]}
                 developerMode
                 onActionComplete={loadAllRequests}

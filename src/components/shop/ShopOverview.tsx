@@ -223,11 +223,11 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
           {isShopModuleEnabled(activeShopData.shop, 'purchases') && (
             <button
               type="button"
-              onClick={() => onNavigate('purchases')}
+              onClick={() => onNavigate('prn')}
               className="erp-btn-secondary"
             >
               <ShoppingBag className="w-3.5 h-3.5" />
-              <span>{language === 'bn' ? 'জিআরএন ও পুটঅ্যাওয়ে' : 'Procurement & GRN'}</span>
+              <span>{language === 'bn' ? 'PRN রিকুইজিশন' : 'PRN Requests'}</span>
             </button>
           )}
           {isShopModuleEnabled(activeShopData.shop, 'products') && (
@@ -240,14 +240,14 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
               <span>{t(language, 'products')}</span>
             </button>
           )}
-          {isShopModuleEnabled(activeShopData.shop, 'inventory') && (
+          {isShopModuleEnabled(activeShopData.shop, 'transfers') && (
             <button
               type="button"
-              onClick={() => onNavigate('transfers')}
+              onClick={() => onNavigate('transfer_out')}
               className="erp-btn-secondary"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
-              <span>{t(language, 'transfers')}</span>
+              <span>{t(language, 'transferOut')}</span>
             </button>
           )}
           {isShopModuleEnabled(activeShopData.shop, 'customers') && (
@@ -260,21 +260,23 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
               <span>{language === 'bn' ? 'বাকি আদায়' : 'Collect Due'}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={async () => {
-              if (!activeShopData?.shop?.id) return;
-              const res = seedSampleTestDataForShop(activeShopData.shop.id);
-              await refreshActiveShop();
-              setSeedMessage(
-                `Added ${res.addedCustomers} customer(s) with due, ${res.addedProducts} product(s), and ${res.addedSales} sample invoice(s).`
-              );
-            }}
-            className="erp-btn-secondary"
-          >
-            <Database className="w-3.5 h-3.5 text-emerald-700" />
-            <span>{language === 'bn' ? 'টেস্ট ডেটা লোড করুন' : 'Add Test Data'}</span>
-          </button>
+          {session?.isDemo && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (!activeShopData?.shop?.id) return;
+                const res = seedSampleTestDataForShop(activeShopData.shop.id);
+                await refreshActiveShop();
+                setSeedMessage(
+                  `Added ${res.addedCustomers} customer(s) with due, ${res.addedProducts} product(s), and ${res.addedSales} sample invoice(s).`
+                );
+              }}
+              className="erp-btn-secondary"
+            >
+              <Database className="w-3.5 h-3.5 text-emerald-700" />
+              <span>{language === 'bn' ? 'টেস্ট ডেটা লোড করুন' : 'Add Test Data'}</span>
+            </button>
+          )}
         </div>
       </div>
 
