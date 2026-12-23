@@ -11,8 +11,9 @@ import {
 import { exportRowsToExcel } from '../../lib/exportUtils';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { encryptInvoiceQrPayload } from '../../lib/invoiceCrypto';
+import { amountToInvoiceWords } from '../../lib/invoiceFormatting';
 import { LocationTransfer, Shop } from '../../types';
-import { QrCodeImg } from '../BarcodeQr';
+import { InvoiceQrBlock } from './InvoiceQrBlock';
 
 export type TransferInvoiceCopy = 'sender' | 'receiver';
 
@@ -138,12 +139,14 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
 
   const isThermal = template === 'thermal';
   const isClassic = template === 'classic';
+  const shopInitial = (shop.name || 'D').trim().charAt(0).toUpperCase();
+  const totalInWords = amountToInvoiceWords(transfer.totalValue, lang);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-start justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:bg-white print:p-0">
       <div
-        className={`bg-white border border-slate-200 rounded-xl shadow-xl w-full my-6 p-5 sm:p-6 space-y-5 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
-          isThermal ? 'max-w-xl' : 'max-w-4xl'
+        className={`bg-white border border-slate-200 rounded-2xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-5 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
+          isThermal ? 'max-w-md' : 'max-w-[840px]'
         }`}
       >
         {/* Toolbar (hidden on print) */}
@@ -342,280 +345,367 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
               </div>
             )}
 
-            {showQr && (
-              <div className="flex justify-center pt-2">
-                <QrCodeImg value={qrPayload} size={68} />
-              </div>
-            )}
+            {showQr && <InvoiceQrBlock value={qrPayload} lang={lang} variant="thermal" />}
           </div>
         ) : (
-          <div className={`text-slate-900 space-y-5 ${isClassic ? 'border-2 border-slate-800 p-5 sm:p-6' : ''}`}>
-            {/* Header */}
+          <div
+            className={
+              isClassic
+                ? 'bg-white border border-slate-800 p-1.5 print:border-slate-900'
+                : 'bg-white rounded-xl border border-slate-200 overflow-hidden print:border-none print:rounded-none'
+            }
+          >
+            {!isClassic && (
+              <div className="h-2 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-700" />
+            )}
             <div
-              className={`flex flex-wrap items-start justify-between gap-4 pb-4 ${
-                isClassic ? 'border-b-2 border-slate-800' : 'border-b border-slate-200'
+              className={`text-slate-900 space-y-6 ${
+                isClassic ? 'border border-slate-300 p-5 sm:p-8' : 'p-5 sm:p-8'
               }`}
             >
-              <div className="flex items-start gap-3.5">
-                {shop.logoUrl && (
-                  <img
-                    src={shop.logoUrl}
-                    alt={shop.name}
-                    referrerPolicy="no-referrer"
-                    className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
-                  />
-                )}
-                <div>
-                  <h2 className="text-lg font-display font-bold text-slate-900">{shop.name}</h2>
-                  <div className="text-xs text-slate-600">{shop.address}</div>
-                  <div className="text-xs text-slate-500 mt-0.5">{shop.mobile}</div>
-                </div>
-              </div>
-
-              <div className="text-right space-y-1">
-                <div className="text-xs font-bold tracking-wide text-emerald-800 uppercase">
-                  {heading}
-                </div>
-                <div className="text-base font-mono font-bold text-slate-900">{invoiceNo}</div>
-                <div className="text-xs font-mono text-slate-500">
-                  {lang === 'bn' ? 'ট্রান্সফার নম্বর:' : 'Transfer Ref:'} {transfer.transferNumber}
-                </div>
-              </div>
-            </div>
-
-            {/* Dual Party Cards: Sender & Receiver */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              {/* Header */}
               <div
-                className={`p-3.5 rounded-lg border ${
-                  isSenderCopy
-                    ? 'bg-emerald-50/50 border-emerald-300'
-                    : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                  {lang === 'bn' ? 'প্রেরক লোকেশন (From — বিয়োগকৃত)' : 'Sender Location (From — Deducted)'}
-                </div>
-                <div className="text-sm font-bold text-slate-900">{transfer.fromLocation}</div>
-                <div className="mt-1.5 space-y-0.5 text-slate-600">
-                  <div>
-                    <span className="text-slate-500">{lang === 'bn' ? 'প্রেরণকারী:' : 'Dispatched By:'}</span>{' '}
-                    <span className="font-medium text-slate-800">
-                      {transfer.sentBy} ({transfer.sentByRole})
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">{lang === 'bn' ? 'প্রেরণের তারিখ:' : 'Dispatched On:'}</span>{' '}
-                    <span className="font-mono">{new Date(transfer.sentAt).toLocaleString()}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">{lang === 'bn' ? 'প্রেরক ইনভয়েস:' : 'Sender Inv:'}</span>{' '}
-                    <span className="font-mono font-semibold">{transfer.senderInvoiceNo}</span>
-                  </div>
-                  {transfer.senderNote && (
-                    <div>
-                      <span className="text-slate-500">{lang === 'bn' ? 'নোট:' : 'Note:'}</span>{' '}
-                      {transfer.senderNote}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div
-                className={`p-3.5 rounded-lg border ${
-                  !isSenderCopy
-                    ? 'bg-emerald-50/50 border-emerald-300'
-                    : 'bg-slate-50 border-slate-200'
-                }`}
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
-                  {lang === 'bn' ? 'গ্রহণকারী লোকেশন (To — রিসিভড)' : 'Receiver Location (To — Destination)'}
-                </div>
-                <div className="text-sm font-bold text-slate-900">{transfer.toLocation}</div>
-                <div className="mt-1.5 space-y-0.5 text-slate-600">
-                  <div>
-                    <span className="text-slate-500">{lang === 'bn' ? 'গ্রহণকারী:' : 'Received By:'}</span>{' '}
-                    <span className="font-medium text-slate-800">
-                      {transfer.receivedBy
-                        ? `${transfer.receivedBy} (${transfer.receivedByRole || ''})`
-                        : lang === 'bn'
-                          ? 'এখনো গৃহীত হয়নি'
-                          : 'Awaiting Confirmation'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">{lang === 'bn' ? 'গ্রহণের সময়:' : 'Received On:'}</span>{' '}
-                    <span className="font-mono">
-                      {transfer.receivedAt ? new Date(transfer.receivedAt).toLocaleString() : '—'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">{lang === 'bn' ? 'গ্রহণকারী ইনভয়েস:' : 'Receiver Inv:'}</span>{' '}
-                    <span className="font-mono font-semibold">{transfer.receiverInvoiceNo}</span>
-                  </div>
-                  {transfer.receiverNote && (
-                    <div>
-                      <span className="text-slate-500">{lang === 'bn' ? 'রিসিভ নোট:' : 'Receiver Note:'}</span>{' '}
-                      {transfer.receiverNote}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Items Sent vs Received Table */}
-            <table
-              className={`w-full text-left text-xs ${
-                isClassic ? 'border border-slate-400' : 'border-y border-slate-200'
-              }`}
-            >
-              <thead
-                className={
+                className={`flex flex-wrap items-center justify-between gap-4 pb-5 ${
                   isClassic
-                    ? 'bg-slate-100 border-b border-slate-400 text-slate-800'
-                    : 'bg-slate-50 border-b border-slate-200 text-slate-500'
-                }
+                    ? 'border-b-4 border-double border-slate-800'
+                    : 'border-b border-slate-200'
+                }`}
               >
-                <tr>
-                  <th className="py-2.5 px-3 font-medium w-10">#</th>
-                  <th className="py-2.5 px-3 font-medium">
-                    {lang === 'bn' ? 'পণ্যের বিবরণ' : 'Item Description'}
-                  </th>
-                  <th className="py-2.5 px-3 font-medium text-right">
-                    {lang === 'bn' ? 'প্রেরিত (Sent)' : 'Sent Qty'}
-                  </th>
-                  <th className="py-2.5 px-3 font-medium text-right">
-                    {lang === 'bn' ? 'গৃহীত (Received)' : 'Received Qty'}
-                  </th>
-                  <th className="py-2.5 px-3 font-medium text-right">
-                    {lang === 'bn' ? 'পার্থক্য / বাকি' : 'Pending / Diff'}
-                  </th>
-                  <th className="py-2.5 px-3 font-medium">
-                    {lang === 'bn' ? 'আইটেম অবস্থা' : 'Item Status'}
-                  </th>
-                  {showPricing && (
-                    <th className="py-2.5 px-3 font-medium text-right">
-                      {lang === 'bn' ? 'মূল্য' : 'Value'}
-                    </th>
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {shop.logoUrl ? (
+                    <img
+                      src={shop.logoUrl}
+                      alt={shop.name}
+                      referrerPolicy="no-referrer"
+                      className={`w-12 h-12 object-cover shrink-0 ${
+                        isClassic
+                          ? 'border border-slate-400 p-0.5 bg-white'
+                          : 'rounded-xl border border-slate-200'
+                      }`}
+                    />
+                  ) : (
+                    <div
+                      className={`w-12 h-12 flex items-center justify-center text-lg font-bold shrink-0 ${
+                        isClassic
+                          ? 'border-2 border-slate-800 font-serif-classic text-slate-900'
+                          : 'rounded-xl bg-slate-900 text-white font-display'
+                      }`}
+                    >
+                      {shopInitial}
+                    </div>
                   )}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {transfer.items.map((item, idx) => {
-                  const diff = Number(Math.max(0, item.sentQty - item.receivedQty).toFixed(4));
-                  const itemStatus =
-                    transfer.status === 'cancelled'
-                      ? lang === 'bn'
-                        ? 'বাতিল'
-                        : 'Cancelled'
-                      : item.receivedQty <= 0
-                        ? lang === 'bn'
-                          ? 'গৃহীত হয়নি'
-                          : 'Not Received'
-                        : diff <= 0.0001
-                          ? lang === 'bn'
-                            ? 'সম্পূর্ণ গৃহীত'
-                            : 'Received'
+                  <div>
+                    <h2
+                      className={`text-xl font-bold text-slate-900 leading-tight ${
+                        isClassic ? 'font-serif-classic' : 'font-display tracking-tight'
+                      }`}
+                    >
+                      {shop.name}
+                    </h2>
+                    <div className="text-xs text-slate-600 mt-0.5">{shop.address}</div>
+                    <div className="text-[11px] text-slate-500">{shop.mobile}</div>
+                  </div>
+                </div>
+
+                <div className="text-right space-y-1">
+                  <div
+                    className={
+                      isClassic
+                        ? 'font-serif-classic text-lg font-bold text-slate-900'
+                        : 'text-[11px] font-bold tracking-[0.14em] text-emerald-700 uppercase'
+                    }
+                  >
+                    {heading}
+                  </div>
+                  <div className="text-lg font-mono font-semibold text-slate-900">{invoiceNo}</div>
+                  <div className="text-[11px] font-mono text-slate-500">
+                    {lang === 'bn' ? 'ট্রান্সফার নম্বর:' : 'Transfer Ref:'} {transfer.transferNumber}
+                  </div>
+                </div>
+              </div>
+
+              {/* Dual Party Metadata: Sender & Receiver */}
+              <div
+                className={`grid grid-cols-1 md:grid-cols-2 text-xs ${
+                  isClassic
+                    ? 'border border-slate-400 divide-y md:divide-y-0 md:divide-x divide-slate-400'
+                    : 'gap-4'
+                }`}
+              >
+                <div
+                  className={
+                    isClassic
+                      ? 'p-4'
+                      : `p-4 rounded-xl border ${
+                          isSenderCopy
+                            ? 'bg-emerald-50/40 border-emerald-200'
+                            : 'bg-slate-50/70 border-slate-200'
+                        }`
+                  }
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1">
+                    {lang === 'bn' ? 'প্রেরক লোকেশন (From)' : 'Sender Location (From)'}
+                  </div>
+                  <div className={`text-sm font-bold text-slate-900 ${isClassic ? 'font-serif-classic text-base' : ''}`}>
+                    {transfer.fromLocation}
+                  </div>
+                  <div className="mt-1.5 space-y-0.5 text-slate-600 text-[11px]">
+                    <div>
+                      <span className="text-slate-500">{lang === 'bn' ? 'প্রেরণকারী:' : 'Dispatched By:'}</span>{' '}
+                      <span className="font-medium text-slate-900">
+                        {transfer.sentBy} ({transfer.sentByRole})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{lang === 'bn' ? 'প্রেরণের তারিখ:' : 'Dispatched On:'}</span>{' '}
+                      <span className="font-mono">{new Date(transfer.sentAt).toLocaleString()}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{lang === 'bn' ? 'প্রেরক ইনভয়েস:' : 'Sender Inv:'}</span>{' '}
+                      <span className="font-mono font-semibold text-slate-900">{transfer.senderInvoiceNo}</span>
+                    </div>
+                    {transfer.senderNote && (
+                      <div>
+                        <span className="text-slate-500">{lang === 'bn' ? 'নোট:' : 'Note:'}</span>{' '}
+                        {transfer.senderNote}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={
+                    isClassic
+                      ? 'p-4'
+                      : `p-4 rounded-xl border ${
+                          !isSenderCopy
+                            ? 'bg-emerald-50/40 border-emerald-200'
+                            : 'bg-slate-50/70 border-slate-200'
+                        }`
+                  }
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500 mb-1">
+                    {lang === 'bn' ? 'গ্রহণকারী লোকেশন (To)' : 'Receiver Location (To)'}
+                  </div>
+                  <div className={`text-sm font-bold text-slate-900 ${isClassic ? 'font-serif-classic text-base' : ''}`}>
+                    {transfer.toLocation}
+                  </div>
+                  <div className="mt-1.5 space-y-0.5 text-slate-600 text-[11px]">
+                    <div>
+                      <span className="text-slate-500">{lang === 'bn' ? 'গ্রহণকারী:' : 'Received By:'}</span>{' '}
+                      <span className="font-medium text-slate-900">
+                        {transfer.receivedBy
+                          ? `${transfer.receivedBy} (${transfer.receivedByRole || ''})`
                           : lang === 'bn'
-                            ? 'আংশিক গৃহীত'
-                            : 'Partial';
-                  return (
-                    <tr key={idx}>
-                      <td className="py-2.5 px-3 font-mono text-slate-500">{idx + 1}</td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-medium text-slate-900">
-                          {lang === 'bn' && item.productNameBn ? item.productNameBn : item.productNameEn}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-400">{item.productCode}</div>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num text-slate-800">
-                        {item.sentQty} {item.unit}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-emerald-700">
-                        {item.receivedQty} {item.unit}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono-num text-amber-700">
-                        {diff > 0 ? `${diff} ${item.unit}` : '0'}
-                      </td>
-                      <td className="py-2.5 px-3 text-xs font-medium text-slate-700">{itemStatus}</td>
+                            ? 'এখনো গৃহীত হয়নি'
+                            : 'Awaiting Confirmation'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{lang === 'bn' ? 'গ্রহণের সময়:' : 'Received On:'}</span>{' '}
+                      <span className="font-mono">
+                        {transfer.receivedAt ? new Date(transfer.receivedAt).toLocaleString() : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">{lang === 'bn' ? 'গ্রহণকারী ইনভয়েস:' : 'Receiver Inv:'}</span>{' '}
+                      <span className="font-mono font-semibold text-slate-900">{transfer.receiverInvoiceNo}</span>
+                    </div>
+                    {transfer.receiverNote && (
+                      <div>
+                        <span className="text-slate-500">{lang === 'bn' ? 'রিসিভ নোট:' : 'Receiver Note:'}</span>{' '}
+                        {transfer.receiverNote}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Items Sent vs Received Table */}
+              <div className={isClassic ? 'overflow-x-auto' : 'overflow-x-auto rounded-lg border border-slate-200'}>
+                <table
+                  className={`w-full text-left text-xs border-collapse ${
+                    isClassic ? 'border border-slate-400' : ''
+                  }`}
+                >
+                  <thead
+                    className={
+                      isClassic
+                        ? 'bg-slate-100 border-b-2 border-slate-800 text-slate-800'
+                        : 'bg-slate-900 text-white text-[11px] tracking-wide'
+                    }
+                  >
+                    <tr>
+                      <th className={`py-2.5 px-3 font-semibold w-10 ${isClassic ? 'border-r border-slate-300 text-center' : ''}`}>#</th>
+                      <th className={`py-2.5 px-3 font-semibold ${isClassic ? 'border-r border-slate-300' : ''}`}>
+                        {lang === 'bn' ? 'পণ্যের বিবরণ' : 'Item Description'}
+                      </th>
+                      <th className={`py-2.5 px-3 font-semibold text-right ${isClassic ? 'border-r border-slate-300' : ''}`}>
+                        {lang === 'bn' ? 'প্রেরিত' : 'Sent Qty'}
+                      </th>
+                      <th className={`py-2.5 px-3 font-semibold text-right ${isClassic ? 'border-r border-slate-300' : ''}`}>
+                        {lang === 'bn' ? 'গৃহীত' : 'Received Qty'}
+                      </th>
+                      <th className={`py-2.5 px-3 font-semibold text-right ${isClassic ? 'border-r border-slate-300' : ''}`}>
+                        {lang === 'bn' ? 'পার্থক্য / বাকি' : 'Pending / Diff'}
+                      </th>
+                      <th className={`py-2.5 px-3 font-semibold ${isClassic ? 'border-r border-slate-300' : ''}`}>
+                        {lang === 'bn' ? 'অবস্থা' : 'Status'}
+                      </th>
                       {showPricing && (
-                        <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900">
-                          {formatBDT(item.totalValue, lang)}
-                        </td>
+                        <th className="py-2.5 px-3 font-semibold text-right">
+                          {lang === 'bn' ? 'মূল্য' : 'Value'}
+                        </th>
                       )}
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {transfer.items.map((item, idx) => {
+                      const diff = Number(Math.max(0, item.sentQty - item.receivedQty).toFixed(4));
+                      const itemStatus =
+                        transfer.status === 'cancelled'
+                          ? lang === 'bn'
+                            ? 'বাতিল'
+                            : 'Cancelled'
+                          : item.receivedQty <= 0
+                            ? lang === 'bn'
+                              ? 'গৃহীত হয়নি'
+                              : 'Not Received'
+                            : diff <= 0.0001
+                              ? lang === 'bn'
+                                ? 'সম্পূর্ণ গৃহীত'
+                                : 'Received'
+                              : lang === 'bn'
+                                ? 'আংশিক গৃহীত'
+                                : 'Partial';
+                      return (
+                        <tr key={idx} className={isClassic ? '' : 'even:bg-slate-50/60'}>
+                          <td className={`py-2.5 px-3 font-mono text-slate-400 ${isClassic ? 'border-r border-slate-200 text-center' : ''}`}>
+                            {String(idx + 1).padStart(2, '0')}
+                          </td>
+                          <td className={`py-2.5 px-3 ${isClassic ? 'border-r border-slate-200' : ''}`}>
+                            <div className="font-medium text-slate-900">
+                              {lang === 'bn' && item.productNameBn ? item.productNameBn : item.productNameEn}
+                            </div>
+                            <div className="text-[10px] font-mono text-slate-400">{item.productCode}</div>
+                          </td>
+                          <td className={`py-2.5 px-3 text-right font-mono-num text-slate-800 whitespace-nowrap ${isClassic ? 'border-r border-slate-200' : ''}`}>
+                            {item.sentQty} {item.unit}
+                          </td>
+                          <td className={`py-2.5 px-3 text-right font-mono-num font-semibold text-emerald-700 whitespace-nowrap ${isClassic ? 'border-r border-slate-200' : ''}`}>
+                            {item.receivedQty} {item.unit}
+                          </td>
+                          <td className={`py-2.5 px-3 text-right font-mono-num text-amber-700 whitespace-nowrap ${isClassic ? 'border-r border-slate-200' : ''}`}>
+                            {diff > 0 ? `${diff} ${item.unit}` : '0'}
+                          </td>
+                          <td className={`py-2.5 px-3 text-xs font-medium text-slate-700 ${isClassic ? 'border-r border-slate-200' : ''}`}>
+                            {itemStatus}
+                          </td>
+                          {showPricing && (
+                            <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                              {formatBDT(item.totalValue, lang)}
+                            </td>
+                          )}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
 
-            {/* Status Stamp, QR & Totals */}
-            <div className="flex flex-wrap items-start justify-between gap-6">
-              <div className="flex items-center gap-4">
-                {showQr && (
-                  <div className="p-1.5 border border-slate-200 rounded-lg bg-white">
-                    <QrCodeImg value={qrPayload} size={74} />
-                  </div>
-                )}
-                <div className="space-y-2">
+              {/* Status Stamp, Clean QR & Totals */}
+              <div className="flex flex-wrap items-start justify-between gap-6 pt-1">
+                <div className="space-y-3.5 max-w-[360px]">
                   <div
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 border-2 text-xs font-mono font-bold tracking-wider rounded ${statusMeta.cls}`}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 border text-[11px] font-semibold tracking-wider rounded ${statusMeta.cls}`}
                   >
                     {statusMeta.icon}
                     <span>{lang === 'bn' ? statusMeta.labelBn : statusMeta.labelEn}</span>
                   </div>
-                  <div className="text-xs text-slate-500 max-w-sm">
+                  {showQr && (
+                    <InvoiceQrBlock
+                      value={qrPayload}
+                      lang={lang}
+                      variant={isClassic ? 'classic' : 'modern'}
+                    />
+                  )}
+                  {showPricing && (
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                        {lang === 'bn' ? 'কথায় মোট মূল্য' : 'Value in Words'}
+                      </div>
+                      <div className={`text-xs italic text-slate-600 leading-snug ${isClassic ? 'font-serif-classic text-sm text-slate-900' : ''}`}>
+                        {totalInWords}
+                      </div>
+                    </div>
+                  )}
+                  <div className="text-[11px] text-slate-500">
                     {isSenderCopy
                       ? lang === 'bn'
                         ? `প্রেরক কপি: ${transfer.fromLocation} থেকে স্টক বিয়োগ করা হয়েছে।`
-                        : `Sender Copy: Stock was deducted from ${transfer.fromLocation} upon dispatch.`
+                        : `Sender Copy: Stock deducted from ${transfer.fromLocation} upon dispatch.`
                       : isReceived
                         ? lang === 'bn'
                           ? `গ্রহণকারী কপি: ${transfer.toLocation}-এ রিসিভ করা পণ্য সিস্টেম স্টকে যোগ হয়েছে।`
-                          : `Receiver Copy: Confirmed items have been added to ${transfer.toLocation} stock.`
+                          : `Receiver Copy: Confirmed items added to ${transfer.toLocation} stock.`
                         : lang === 'bn'
                           ? `গ্রহণকারী কপি: রিসিভ কনফার্ম করলে ${transfer.toLocation} স্টকে যোগ হবে।`
                           : `Receiver Copy: Items will appear in ${transfer.toLocation} once receive is confirmed.`}
                   </div>
                 </div>
-              </div>
 
-              <div className="w-64 space-y-1.5 text-xs ml-auto bg-slate-50 border border-slate-200 rounded-lg p-3.5">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">{lang === 'bn' ? 'মোট প্রেরিত' : 'Total Sent Qty'}</span>
-                  <span className="font-mono-num font-semibold">{transfer.totalSentQty}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">{lang === 'bn' ? 'মোট গৃহীত' : 'Total Received Qty'}</span>
-                  <span className="font-mono-num font-bold text-emerald-700">
-                    {transfer.totalReceivedQty}
-                  </span>
-                </div>
-                {showPricing && (
-                  <div className="flex justify-between font-bold text-sm pt-1.5 border-t border-slate-200">
-                    <span>{lang === 'bn' ? 'মোট মূল্য' : 'Total Value'}</span>
-                    <span className="font-mono-num">{formatBDT(transfer.totalValue, lang)}</span>
+                <div className="w-72 space-y-2 text-xs ml-auto">
+                  <div className="flex justify-between px-1">
+                    <span className="text-slate-500">{lang === 'bn' ? 'মোট প্রেরিত' : 'Total Sent Qty'}</span>
+                    <span className="font-mono-num font-semibold text-slate-800">{transfer.totalSentQty}</span>
                   </div>
-                )}
+                  <div className="flex justify-between px-1">
+                    <span className="text-slate-500">{lang === 'bn' ? 'মোট গৃহীত' : 'Total Received Qty'}</span>
+                    <span className="font-mono-num font-bold text-emerald-700">
+                      {transfer.totalReceivedQty}
+                    </span>
+                  </div>
+                  {showPricing && (
+                    <div
+                      className={
+                        isClassic
+                          ? 'flex justify-between font-bold text-sm py-2 mt-1 border-t border-slate-800 border-b-4 border-double border-b-slate-900 text-slate-900'
+                          : 'flex items-center justify-between bg-slate-900 text-white px-3.5 py-2.5 rounded-lg font-semibold text-sm'
+                      }
+                    >
+                      <span className={isClassic ? 'font-serif-classic tracking-wide' : ''}>
+                        {lang === 'bn' ? 'মোট মূল্য' : 'Total Value'}
+                      </span>
+                      <span className="font-mono-num">{formatBDT(transfer.totalValue, lang)}</span>
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
 
-            {/* Dual Signature Lines */}
-            <div className="pt-10 border-t border-slate-200 flex flex-wrap items-end justify-between gap-6 text-xs text-slate-600">
-              <div className="text-center border-t border-slate-400 pt-1.5 min-w-[160px]">
-                <div className="font-medium text-slate-800">{transfer.sentBy}</div>
-                <div className="text-[11px] text-slate-500">
-                  {lang === 'bn' ? 'প্রেরক স্বাক্ষর' : 'Sender / Dispatch Signature'}
+              {/* Dual Signature Lines */}
+              <div
+                className={`pt-8 border-t flex flex-wrap items-end justify-between gap-6 text-xs text-slate-600 ${
+                  isClassic ? 'border-slate-300' : 'border-slate-200'
+                }`}
+              >
+                <div className="text-center min-w-[165px]">
+                  <div className={`border-b h-8 mb-1.5 ${isClassic ? 'border-slate-700' : 'border-slate-400'}`} />
+                  <div className="font-semibold text-slate-800">{transfer.sentBy}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {lang === 'bn' ? 'প্রেরক স্বাক্ষর' : 'Sender / Dispatch Signature'}
+                  </div>
                 </div>
-              </div>
-              <div className="text-center text-[11px] text-slate-400 max-w-xs">
-                {shop.invoiceFooter || 'DokanOS Multi-Location Inventory Transfer Record'}
-              </div>
-              <div className="text-center border-t border-slate-400 pt-1.5 min-w-[160px]">
-                <div className="font-medium text-slate-800">
-                  {transfer.receivedBy || (lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Receiver')}
+                <div className="text-center text-[11px] text-slate-400 max-w-xs">
+                  {shop.invoiceFooter || 'DokanOS Multi-Location Inventory Transfer Record'}
                 </div>
-                <div className="text-[11px] text-slate-500">
-                  {lang === 'bn' ? 'গ্রহণকারী স্বাক্ষর' : 'Receiver / Storekeeper Signature'}
+                <div className="text-center min-w-[165px]">
+                  <div className={`border-b h-8 mb-1.5 ${isClassic ? 'border-slate-700' : 'border-slate-400'}`} />
+                  <div className="font-semibold text-slate-800">
+                    {transfer.receivedBy || (lang === 'bn' ? 'অপেক্ষমাণ' : 'Pending Receiver')}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {lang === 'bn' ? 'গ্রহণকারী স্বাক্ষর' : 'Receiver / Storekeeper Signature'}
+                  </div>
                 </div>
               </div>
             </div>

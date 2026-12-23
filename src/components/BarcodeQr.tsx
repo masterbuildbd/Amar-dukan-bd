@@ -31,13 +31,23 @@ export const BarcodeSvg: React.FC<{
   return <svg ref={svgRef} className="max-w-full" />;
 };
 
-export const QrCodeImg: React.FC<{ value: string; size?: number }> = ({ value, size = 96 }) => {
+export const QrCodeImg: React.FC<{
+  value: string;
+  size?: number;
+  altText?: string;
+  className?: string;
+}> = ({ value, size = 96, altText = 'Verification QR code', className = '' }) => {
   const [src, setSrc] = useState<string>('');
 
   useEffect(() => {
     let active = true;
     if (!value) return;
-    QRCode.toDataURL(value, { width: size, margin: 1 })
+    QRCode.toDataURL(value, {
+      width: Math.max(size * 3, 240),
+      margin: 1,
+      color: { dark: '#0f172a', light: '#ffffff' },
+      errorCorrectionLevel: 'M',
+    })
       .then((url) => {
         if (active) setSrc(url);
       })
@@ -51,17 +61,18 @@ export const QrCodeImg: React.FC<{ value: string; size?: number }> = ({ value, s
     return (
       <div
         style={{ width: size, height: size }}
-        className="bg-slate-100 rounded border border-slate-200"
+        className={`bg-slate-100 rounded border border-slate-200 ${className}`}
+        aria-label={altText}
       />
     );
   }
   return (
     <img
       src={src}
-      alt={`QR ${value}`}
+      alt={altText}
       width={size}
       height={size}
-      className="rounded border border-slate-200"
+      className={`block ${className}`}
     />
   );
 };

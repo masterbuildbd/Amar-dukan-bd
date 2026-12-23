@@ -1,9 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Camera,
-  Check,
   CheckCircle2,
-  Copy,
   Download,
   FileText,
   MessageCircle,
@@ -54,8 +52,13 @@ import {
   convertToBaseQty,
   getEffectiveUnitConversions,
 } from '../../lib/units';
+import {
+  amountToInvoiceWords,
+  formatInvoicePaymentStatus,
+} from '../../lib/invoiceFormatting';
 import { Customer, PaymentMethod, Product, Sale, SaleItem } from '../../types';
-import { BarcodeCameraModal, QrCodeImg } from '../BarcodeQr';
+import { BarcodeCameraModal } from '../BarcodeQr';
+import { InvoiceQrBlock } from './InvoiceQrBlock';
 
 interface CartRow {
   product: Product;
@@ -113,7 +116,6 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
   const [invSearch, setInvSearch] = useState('');
   const [modalActionNotice, setModalActionNotice] = useState('');
   const [modalBusy, setModalBusy] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
 
   const shop = activeShopData?.shop;
   const shopCatalogKey = inferShopCatalogKey(shop);
@@ -252,7 +254,6 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
 
   const openInvoicePreview = (sale: Sale) => {
     setModalActionNotice('');
-    setCopiedCode(false);
     setCustomInvTitle(sale.customTitle || '');
     setCustomInvFooter(sale.customFooter || '');
     setCustomInvSignatory(sale.customSignatory || '');
@@ -1454,7 +1455,6 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
               </div>
             ) : (
               filteredInvoices.map((inv) => {
-                const encCode = getSaleEncryptedCode(inv, shop.shopCode);
                 const linkedCust = customers.find((c) => c.id === inv.customerId);
                 const waPhone = inv.customerWhatsapp || inv.customerMobile || linkedCust?.whatsapp || linkedCust?.mobile || '';
                 return (
@@ -1492,8 +1492,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                         {inv.customerMobile || 'Walk-in'}
                         {inv.customerAddress ? ` · ${inv.customerAddress}` : ''}
                       </div>
-                      <div className="text-[10px] font-mono text-emerald-700 truncate">
-                        QR: {encCode}
+                      <div className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700">
+                        <ShieldCheck className="w-3 h-3" />
+                        <span>{language === 'bn' ? 'QR যাচাইযোগ্য ইনভয়েস' : 'QR Verified Invoice'}</span>
                       </div>
                     </div>
 
@@ -1557,8 +1558,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                             {inv.invoiceNumber}
                             {inv.isReturn && <span className="ml-1.5 text-rose-600">(Return)</span>}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-400 max-w-[180px] truncate">
-                            {getSaleEncryptedCode(inv, shop.shopCode)}
+                          <div className="inline-flex items-center gap-1 text-[10px] text-emerald-700 mt-0.5">
+                            <QrCode className="w-3 h-3" />
+                            <span>{language === 'bn' ? 'QR যাচাইযোগ্য' : 'QR Verified'}</span>
                           </div>
                         </td>
                         <td className="erp-td font-mono text-slate-600">
@@ -1636,6 +1638,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
         const isThermal = invoiceTemplate === 'thermal';
         const isClassic = invoiceTemplate === 'classic';
         const encryptedQrCode = getSaleEncryptedCode(previewSale, shop.shopCode);
+        const paymentBadge = formatInvoicePaymentStatus(previewSale.paymentStatus, invoiceLang);
+        const totalInWords = amountToInvoiceWords(previewSale.totalAmount, invoiceLang);
+        const shopInitial = (shop.name || 'D').trim().charAt(0).toUpperCase();
 
         const pdfOptions = {
           lang: invoiceLang,
@@ -1643,17 +1648,18 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
           footer: resolvedFooter,
           signatory: resolvedSignatory,
           showQr: showInvQr,
+          template: invoiceTemplate,
         };
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-start justify-center p-2 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0">
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-2 sm:p-5 overflow-y-auto print:static print:bg-white print:p-0">
             <div
-              className={`bg-white border border-slate-200 rounded-xl shadow-xl w-full p-3.5 sm:p-6 space-y-4 sm:space-y-5 my-2 sm:my-6 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
-                isThermal ? 'max-w-xl' : 'max-w-3xl'
+              className={`bg-white border border-slate-200 rounded-2xl shadow-2xl w-full p-3.5 sm:p-6 space-y-5 my-2 sm:my-6 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
+                isThermal ? 'max-w-md' : 'max-w-[820px]'
               }`}
             >
               {/* Toolbar (hidden on print) */}
-              <div className="space-y-3 pb-3 border-b border-slate-200 no-print">
+              <div className="space-y-3 pb-3.5 border-b border-slate-200 no-print">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="erp-segmented">
@@ -1662,13 +1668,13 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                           key={tpl}
                           type="button"
                           onClick={() => setInvoiceTemplate(tpl)}
-                          className={`px-2 sm:px-2.5 py-1 text-xs rounded-md capitalize whitespace-nowrap ${
+                          className={`px-2.5 py-1 text-xs rounded-md capitalize whitespace-nowrap transition-colors ${
                             invoiceTemplate === tpl
                               ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                              : 'text-slate-600'
+                              : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          {tpl === 'thermal' ? '80mm' : tpl}
+                          {tpl === 'thermal' ? '80mm Thermal' : tpl}
                         </button>
                       ))}
                     </div>
@@ -1677,7 +1683,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                       <button
                         type="button"
                         onClick={() => setInvoiceLang('en')}
-                        className={`px-2 py-1 text-xs rounded-md whitespace-nowrap ${
+                        className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap ${
                           invoiceLang === 'en' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
                         }`}
                       >
@@ -1686,7 +1692,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                       <button
                         type="button"
                         onClick={() => setInvoiceLang('bn')}
-                        className={`px-2 py-1 text-xs rounded-md whitespace-nowrap ${
+                        className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap ${
                           invoiceLang === 'bn' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
                         }`}
                       >
@@ -1790,10 +1796,10 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                             setModalBusy(false);
                           }
                         }}
-                        className="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                        className="px-3 py-1.5 text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Send WhatsApp PDF</span>
+                        <span>WhatsApp PDF</span>
                       </button>
                     )}
 
@@ -1805,9 +1811,10 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                     <button
                       type="button"
                       onClick={() => setPreviewSale(null)}
-                      className="erp-btn-secondary py-1.5 px-3"
+                      className="p-1.5 text-slate-500 border border-slate-200 rounded-lg hover:bg-slate-50"
+                      aria-label="Close invoice"
                     >
-                      Close
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -1820,7 +1827,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                 )}
 
                 {showCustomDrawer && (
-                  <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+                  <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                     <div>
                       <label className="block text-[11px] font-medium text-slate-600 mb-1">
                         Custom Heading
@@ -1864,307 +1871,599 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                         onChange={(e) => setShowInvQr(e.target.checked)}
                         className="rounded border-slate-300"
                       />
-                      <span>Show Encrypted QR</span>
+                      <span>Show Verification QR</span>
                     </label>
                   </div>
                 )}
               </div>
 
-              {/* Printable Customer Invoice (Mobile & Desktop Responsive) */}
+              {/* Printable Customer Invoice */}
               {isThermal ? (
-                <div className="max-w-[320px] mx-auto font-mono text-[11px] text-slate-900 space-y-2.5 border border-dashed border-slate-300 p-4 print:border-none print:p-0">
-                  <div className="text-center border-b border-dashed border-slate-400 pb-2">
-                    <div className="text-sm font-bold">{shop.name}</div>
+                <div className="max-w-[320px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 bg-white px-5 py-5 print:border-none print:p-0">
+                  <div className="text-center space-y-1 border-b border-dashed border-slate-400 pb-3">
+                    <div className="text-sm font-bold tracking-tight">{shop.name}</div>
+                    {shop.invoiceHeader && (
+                      <div className="text-[10px] text-slate-600">{shop.invoiceHeader}</div>
+                    )}
                     <div className="text-[10px] text-slate-600">{shop.address}</div>
                     <div className="text-[10px] text-slate-600">{shop.mobile}</div>
-                    <div className="pt-1 font-bold uppercase">{resolvedTitle}</div>
+                    <div className="pt-1.5 text-[11px] font-bold uppercase tracking-widest border-t border-dotted border-slate-300 mt-1.5">
+                      {resolvedTitle}
+                    </div>
                   </div>
-                  <div className="space-y-0.5 text-[10px] border-b border-dashed border-slate-400 pb-2">
-                    <div className="flex justify-between">
-                      <span>Inv:</span>
+                  <div className="space-y-1 text-[10px] border-b border-dashed border-slate-400 pb-2.5">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Invoice:</span>
                       <span className="font-bold">{previewSale.invoiceNumber}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>Date:</span>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Date:</span>
                       <span>{formatBDDate(previewSale.date, invoiceLang)}</span>
                     </div>
-                    <div className="flex justify-between">
-                      <span>Customer:</span>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Customer:</span>
                       <span className="font-semibold text-right">
                         {previewSale.customerName}
                         {invCustCode ? ` (${invCustCode})` : ''}
                       </span>
                     </div>
                     {invCustMobile && (
-                      <div className="flex justify-between">
-                        <span>Mobile:</span>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Phone:</span>
                         <span>{invCustMobile}</span>
                       </div>
                     )}
                     {invCustAddress && (
                       <div className="flex justify-between gap-2">
-                        <span>Village/Addr:</span>
+                        <span className="text-slate-500">Address:</span>
                         <span className="text-right">{invCustAddress}</span>
                       </div>
                     )}
-                    <div className="flex justify-between">
-                      <span>Payment:</span>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Payment:</span>
                       <span>{previewSale.paymentMethod}</span>
                     </div>
                   </div>
                   <table className="w-full text-[10px]">
                     <thead>
-                      <tr className="border-b border-dashed border-slate-400 text-left">
-                        <th className="py-1">Item</th>
-                        <th className="py-1 text-right">Qty</th>
-                        <th className="py-1 text-right">Total</th>
+                      <tr className="border-b border-dashed border-slate-400 text-left text-slate-600">
+                        <th className="py-1.5 font-semibold">Item</th>
+                        <th className="py-1.5 text-right font-semibold">Qty</th>
+                        <th className="py-1.5 text-right font-semibold">Total</th>
                       </tr>
                     </thead>
                     <tbody>
                       {previewSale.items.map((item, i) => (
                         <tr key={i} className="border-b border-dotted border-slate-200">
-                          <td className="py-1 pr-1">
+                          <td className="py-1.5 pr-1 font-medium">
                             {invoiceLang === 'bn' ? item.productNameBn : item.productNameEn}
                           </td>
-                          <td className="py-1 text-right whitespace-nowrap">
+                          <td className="py-1.5 text-right whitespace-nowrap tabular-nums">
                             {item.qty} {item.unit}
                           </td>
-                          <td className="py-1 text-right whitespace-nowrap">
+                          <td className="py-1.5 text-right whitespace-nowrap tabular-nums font-semibold">
                             {formatBDT(item.lineTotal, invoiceLang)}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
-                  <div className="space-y-0.5 pt-1 border-t border-dashed border-slate-400 text-[11px]">
-                    <div className="flex justify-between font-bold">
-                      <span>{invoiceLang === 'bn' ? 'সর্বমোট' : 'Total'}</span>
-                      <span>{formatBDT(previewSale.totalAmount, invoiceLang)}</span>
+                  <div className="space-y-1 pt-2 border-t border-dashed border-slate-400 text-[11px]">
+                    <div className="flex justify-between text-slate-600">
+                      <span>{invoiceLang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
+                      <span className="tabular-nums">{formatBDT(previewSale.subtotal, invoiceLang)}</span>
                     </div>
-                    <div className="flex justify-between">
+                    {previewSale.discount > 0 && (
+                      <div className="flex justify-between text-slate-600">
+                        <span>{invoiceLang === 'bn' ? 'ছাড়' : 'Discount'}</span>
+                        <span className="tabular-nums">-{formatBDT(previewSale.discount, invoiceLang)}</span>
+                      </div>
+                    )}
+                    <div className="flex justify-between font-bold text-xs pt-1 border-t border-slate-300">
+                      <span>{invoiceLang === 'bn' ? 'সর্বমোট' : 'Grand Total'}</span>
+                      <span className="tabular-nums">{formatBDT(previewSale.totalAmount, invoiceLang)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-700">
                       <span>{invoiceLang === 'bn' ? 'পরিশোধিত' : 'Paid'}</span>
-                      <span>{formatBDT(previewSale.paidAmount, invoiceLang)}</span>
+                      <span className="tabular-nums">{formatBDT(previewSale.paidAmount, invoiceLang)}</span>
                     </div>
                     <div className="flex justify-between font-semibold">
                       <span>{invoiceLang === 'bn' ? 'বর্তমান বাকি' : 'Due'}</span>
-                      <span>{formatBDT(previewSale.currentDue, invoiceLang)}</span>
+                      <span className="tabular-nums">{formatBDT(previewSale.currentDue, invoiceLang)}</span>
                     </div>
                   </div>
                   {showInvQr && (
-                    <div className="flex flex-col items-center gap-1 pt-1.5">
-                      <QrCodeImg value={encryptedQrCode} size={72} />
-                      <div className="text-[9px] text-slate-500 break-all text-center">
-                        {encryptedQrCode}
-                      </div>
-                    </div>
+                    <InvoiceQrBlock value={encryptedQrCode} lang={invoiceLang} variant="thermal" />
                   )}
-                  <div className="text-center text-[10px] text-slate-600 pt-1">{resolvedFooter}</div>
+                  <div className="text-center text-[10px] text-slate-500 pt-2 border-t border-dashed border-slate-300">
+                    {resolvedFooter}
+                  </div>
                 </div>
-              ) : (
-                <div
-                  className={`space-y-4 text-slate-900 ${
-                    isClassic ? 'border-2 border-slate-800 p-4 sm:p-6' : ''
-                  }`}
-                >
-                  <div
-                    className={`flex flex-col sm:flex-row sm:items-start justify-between gap-3 pb-4 ${
-                      isClassic ? 'border-b-2 border-slate-800' : 'border-b border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      {shop.logoUrl && (
-                        <img
-                          src={shop.logoUrl}
-                          alt={shop.name}
-                          referrerPolicy="no-referrer"
-                          className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg object-cover border border-slate-200 shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <h2 className="text-base sm:text-lg font-display font-bold truncate">{shop.name}</h2>
-                        <div className="text-xs text-slate-600 truncate">{shop.invoiceHeader}</div>
-                        <div className="text-xs text-slate-500">
-                          {shop.address} · {shop.mobile}
+              ) : isClassic ? (
+                /* ───────── CLASSIC FORMAL LETTERHEAD INVOICE ───────── */
+                <div className="bg-white border border-slate-800 p-1.5 print:border-slate-900">
+                  <div className="border border-slate-300 p-5 sm:p-8 space-y-6 text-slate-900">
+                    {/* Formal Masthead */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b-4 border-double border-slate-800">
+                      <div className="flex items-center gap-4 min-w-0">
+                        {shop.logoUrl ? (
+                          <img
+                            src={shop.logoUrl}
+                            alt={shop.name}
+                            referrerPolicy="no-referrer"
+                            className="w-14 h-14 object-cover border border-slate-400 p-0.5 bg-white shrink-0"
+                          />
+                        ) : (
+                          <div className="w-14 h-14 border-2 border-slate-800 flex items-center justify-center font-serif-classic text-2xl font-bold text-slate-900 shrink-0">
+                            {shopInitial}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h2 className="font-serif-classic text-2xl font-bold tracking-tight text-slate-900 leading-tight">
+                            {shop.name}
+                          </h2>
+                          {shop.invoiceHeader && (
+                            <div className="text-xs italic text-slate-600 mt-0.5">
+                              {shop.invoiceHeader}
+                            </div>
+                          )}
+                          <div className="text-[11px] text-slate-600 mt-1">
+                            {shop.address} · {shop.mobile}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="sm:text-right shrink-0 space-y-1">
+                        <div className="font-serif-classic text-xl font-bold text-slate-900 tracking-wide">
+                          {resolvedTitle}
+                        </div>
+                        <div className="text-xs font-mono font-semibold text-slate-800">
+                          {previewSale.invoiceNumber}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono">
+                          {formatBDDate(previewSale.date, invoiceLang)}
                         </div>
                       </div>
                     </div>
-                    <div className="sm:text-right shrink-0">
-                      <div className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
-                        {resolvedTitle}
-                      </div>
-                      <div className="text-sm font-mono font-bold mt-0.5">{previewSale.invoiceNumber}</div>
-                      <div className="text-xs font-mono text-slate-500">
-                        {formatBDDate(previewSale.date, invoiceLang)}
-                      </div>
-                    </div>
-                  </div>
 
-                  <div
-                    className={`grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs p-3.5 ${
-                      isClassic ? 'border border-slate-400' : 'bg-slate-50 rounded-lg border border-slate-200'
-                    }`}
-                  >
-                    <div className="space-y-0.5">
-                      <div className="text-[11px] text-slate-500">
-                        {invoiceLang === 'bn' ? 'ক্রেতার বিবরণ' : 'Bill To / Customer Details'}
-                      </div>
-                      <div className="font-semibold text-sm text-slate-900">
-                        {previewSale.customerName}
-                        {invCustCode && (
-                          <span className="ml-1.5 font-mono text-xs font-normal text-slate-500">
-                            ({invCustCode})
-                          </span>
+                    {/* Ruled Metadata Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 border border-slate-400 divide-y sm:divide-y-0 sm:divide-x divide-slate-400 text-xs">
+                      <div className="p-4 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                          {invoiceLang === 'bn' ? 'ক্রেতার বিবরণ' : 'Billed To'}
+                        </div>
+                        <div className="font-serif-classic text-base font-bold text-slate-900">
+                          {previewSale.customerName}
+                          {invCustCode && (
+                            <span className="ml-2 font-mono text-[11px] font-normal text-slate-500">
+                              #{invCustCode}
+                            </span>
+                          )}
+                        </div>
+                        {invCustMobile && (
+                          <div className="font-mono text-[11px] text-slate-700">
+                            {invoiceLang === 'bn' ? 'ফোন:' : 'Phone:'} {invCustMobile}
+                            {invCustWhatsapp && invCustWhatsapp !== invCustMobile
+                              ? ` · WA: ${invCustWhatsapp}`
+                              : ''}
+                          </div>
+                        )}
+                        {invCustAddress && (
+                          <div className="text-[11px] text-slate-600 leading-relaxed">
+                            {invCustAddress}
+                          </div>
+                        )}
+                        {invCustomEntries.length > 0 && (
+                          <div className="text-[11px] text-slate-600 pt-1 flex flex-wrap gap-x-3">
+                            {invCustomEntries.map(([k, v]) => (
+                              <span key={k}>
+                                {k}: <strong className="text-slate-800">{v}</strong>
+                              </span>
+                            ))}
+                          </div>
                         )}
                       </div>
-                      {invCustMobile && (
-                        <div className="font-mono text-slate-700">
-                          {invoiceLang === 'bn' ? 'মোবাইল:' : 'Phone:'} {invCustMobile}
-                          {invCustWhatsapp && invCustWhatsapp !== invCustMobile
-                            ? ` · WA: ${invCustWhatsapp}`
-                            : ''}
-                        </div>
-                      )}
-                      {invCustAddress && (
-                        <div className="text-slate-600">
-                          {invoiceLang === 'bn' ? 'গ্রাম / ঠিকানা:' : 'Village / Address:'} {invCustAddress}
-                        </div>
-                      )}
-                      {invCustomEntries.length > 0 && (
-                        <div className="text-[11px] text-slate-500 pt-0.5 flex flex-wrap gap-x-3">
-                          {invCustomEntries.map(([k, v]) => (
-                            <span key={k}>
-                              {k}: <strong className="text-slate-700">{v}</strong>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div className="sm:text-right space-y-0.5">
-                      <div>
-                        <span className="text-slate-500">
-                          {invoiceLang === 'bn' ? 'পেমেন্ট মাধ্যম:' : 'Payment:'}{' '}
-                        </span>
-                        <span className="font-semibold">{previewSale.paymentMethod}</span>
-                      </div>
-                      <div className="text-slate-600">
-                        {invoiceLang === 'bn' ? 'অবস্থা:' : 'Status:'}{' '}
-                        <span className="capitalize font-medium">{previewSale.paymentStatus}</span>
-                      </div>
-                      <div className="text-slate-500">
-                        {invoiceLang === 'bn' ? 'ক্যাশিয়ার:' : 'Cashier:'} {previewSale.cashierName}
-                      </div>
-                    </div>
-                  </div>
 
-                  <div className="overflow-x-auto">
-                    <table
-                      className={`w-full text-left text-xs ${
-                        isClassic ? 'border border-slate-400' : 'border-y border-slate-200'
-                      }`}
-                    >
-                      <thead>
-                        <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
-                          <th className="py-2 px-2.5">{invoiceLang === 'bn' ? 'পণ্য' : 'Item'}</th>
-                          <th className="py-2 px-2.5 text-right">{invoiceLang === 'bn' ? 'পরিমাণ' : 'Qty'}</th>
-                          <th className="py-2 px-2.5 text-right">{invoiceLang === 'bn' ? 'দর' : 'Price'}</th>
-                          <th className="py-2 px-2.5 text-right">{invoiceLang === 'bn' ? 'মোট' : 'Total'}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {previewSale.items.map((item, i) => (
-                          <tr key={i}>
-                            <td className="py-2 px-2.5 font-medium">
-                              {invoiceLang === 'bn' ? item.productNameBn : item.productNameEn}
-                            </td>
-                            <td className="py-2 px-2.5 text-right font-mono-num whitespace-nowrap">
-                              {item.qty} {item.unit}
-                            </td>
-                            <td className="py-2 px-2.5 text-right font-mono-num whitespace-nowrap">
-                              {formatBDT(item.unitPrice, invoiceLang)}
-                            </td>
-                            <td className="py-2 px-2.5 text-right font-mono-num font-semibold whitespace-nowrap">
-                              {formatBDT(item.lineTotal, invoiceLang)}
-                            </td>
+                      <div className="p-4 grid grid-cols-2 gap-y-2 gap-x-3 content-start">
+                        <div>
+                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                            {invoiceLang === 'bn' ? 'ইনভয়েস নম্বর' : 'Invoice No.'}
+                          </div>
+                          <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                            {previewSale.invoiceNumber}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                            {invoiceLang === 'bn' ? 'তারিখ' : 'Issue Date'}
+                          </div>
+                          <div className="font-mono font-semibold text-slate-900 mt-0.5">
+                            {formatBDDate(previewSale.date, invoiceLang)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                            {invoiceLang === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Mode'}
+                          </div>
+                          <div className="font-semibold text-slate-900 mt-0.5">
+                            {previewSale.paymentMethod}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                            {invoiceLang === 'bn' ? 'অবস্থা' : 'Status'}
+                          </div>
+                          <div className="font-semibold text-slate-900 mt-0.5">
+                            {paymentBadge.label}
+                          </div>
+                        </div>
+                        <div className="col-span-2 pt-1 border-t border-slate-200 text-[11px] text-slate-600">
+                          {invoiceLang === 'bn' ? 'ক্যাশিয়ার:' : 'Prepared By:'}{' '}
+                          <span className="font-medium text-slate-900">{previewSale.cashierName}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Classic Ruled Items Table */}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs border border-slate-400 border-collapse">
+                        <thead>
+                          <tr className="bg-slate-100 border-b-2 border-slate-800 text-slate-800">
+                            <th className="py-2.5 px-3 font-semibold border-r border-slate-300 w-10 text-center">
+                              #
+                            </th>
+                            <th className="py-2.5 px-3 font-semibold border-r border-slate-300">
+                              {invoiceLang === 'bn' ? 'পণ্যের বিবরণ' : 'Description of Goods'}
+                            </th>
+                            <th className="py-2.5 px-3 font-semibold border-r border-slate-300 text-right w-24">
+                              {invoiceLang === 'bn' ? 'পরিমাণ' : 'Qty'}
+                            </th>
+                            <th className="py-2.5 px-3 font-semibold border-r border-slate-300 text-right w-28">
+                              {invoiceLang === 'bn' ? 'একক দর' : 'Unit Rate'}
+                            </th>
+                            <th className="py-2.5 px-3 font-semibold text-right w-32">
+                              {invoiceLang === 'bn' ? 'মোট টাকা' : 'Amount'}
+                            </th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody className="divide-y divide-slate-300">
+                          {previewSale.items.map((item, i) => (
+                            <tr key={i}>
+                              <td className="py-2.5 px-3 text-center font-mono text-slate-500 border-r border-slate-200">
+                                {i + 1}
+                              </td>
+                              <td className="py-2.5 px-3 font-medium text-slate-900 border-r border-slate-200">
+                                {invoiceLang === 'bn' ? item.productNameBn : item.productNameEn}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono-num border-r border-slate-200 whitespace-nowrap">
+                                {item.qty} {item.unit}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono-num border-r border-slate-200 whitespace-nowrap">
+                                {formatBDT(item.unitPrice, invoiceLang)}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                                {formatBDT(item.lineTotal, invoiceLang)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
 
-                  <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
-                    {showInvQr && (
-                      <div className="flex items-start gap-3 p-2.5 border border-slate-200 rounded-lg bg-slate-50/70 w-full sm:w-auto">
-                        <div className="bg-white p-1 rounded border border-slate-200 shrink-0">
-                          <QrCodeImg value={encryptedQrCode} size={74} />
-                        </div>
-                        <div className="min-w-0 space-y-1 max-w-[230px]">
-                          <div className="text-[11px] font-semibold text-slate-700">
-                            Encrypted QR Code
+                    {/* Amount in Words + QR + Totals Ledger */}
+                    <div className="flex flex-col sm:flex-row items-start justify-between gap-6 pt-1">
+                      <div className="space-y-4 w-full sm:max-w-[340px]">
+                        <div className="border-t border-b border-slate-300 py-2.5">
+                          <div className="text-[10px] uppercase tracking-[0.12em] text-slate-500">
+                            {invoiceLang === 'bn' ? 'কথায় মোট পরিমাণ' : 'Amount in Words'}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-600 break-all leading-tight">
-                            {encryptedQrCode}
+                          <div className="font-serif-classic italic text-sm text-slate-900 mt-0.5 leading-snug">
+                            {totalInWords}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(encryptedQrCode);
-                              setCopiedCode(true);
-                              setTimeout(() => setCopiedCode(false), 1800);
-                            }}
-                            className="no-print inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline"
-                          >
-                            {copiedCode ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                            <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
-                          </button>
+                        </div>
+
+                        {showInvQr && (
+                          <InvoiceQrBlock
+                            value={encryptedQrCode}
+                            lang={invoiceLang}
+                            variant="classic"
+                          />
+                        )}
+                      </div>
+
+                      <div className="w-full sm:w-72 space-y-1.5 text-xs sm:ml-auto">
+                        <div className="flex justify-between py-0.5">
+                          <span className="text-slate-600">{invoiceLang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
+                          <span className="font-mono-num">{formatBDT(previewSale.subtotal, invoiceLang)}</span>
+                        </div>
+                        {previewSale.discount > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-slate-600">{invoiceLang === 'bn' ? 'ছাড়' : 'Less: Discount'}</span>
+                            <span className="font-mono-num">-{formatBDT(previewSale.discount, invoiceLang)}</span>
+                          </div>
+                        )}
+                        {previewSale.vatAmount > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-slate-600">VAT ({previewSale.vatPercent}%)</span>
+                            <span className="font-mono-num">{formatBDT(previewSale.vatAmount, invoiceLang)}</span>
+                          </div>
+                        )}
+                        {previewSale.deliveryCharge > 0 && (
+                          <div className="flex justify-between py-0.5">
+                            <span className="text-slate-600">{invoiceLang === 'bn' ? 'ডেলিভারি' : 'Delivery Charge'}</span>
+                            <span className="font-mono-num">{formatBDT(previewSale.deliveryCharge, invoiceLang)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between font-bold text-sm py-2 mt-1 border-t border-slate-800 border-b-4 border-double border-b-slate-900 text-slate-900">
+                          <span className="font-serif-classic tracking-wide">
+                            {invoiceLang === 'bn' ? 'সর্বমোট' : 'Grand Total'}
+                          </span>
+                          <span className="font-mono-num">{formatBDT(previewSale.totalAmount, invoiceLang)}</span>
+                        </div>
+                        <div className="flex justify-between pt-1.5 text-slate-700">
+                          <span>{invoiceLang === 'bn' ? 'পরিশোধিত' : 'Paid Amount'}</span>
+                          <span className="font-mono-num font-semibold">{formatBDT(previewSale.paidAmount, invoiceLang)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-500">
+                          <span>{invoiceLang === 'bn' ? 'পূর্বের বাকি' : 'Previous Balance'}</span>
+                          <span className="font-mono-num">{formatBDT(previewSale.previousDue, invoiceLang)}</span>
+                        </div>
+                        <div className="flex justify-between font-bold text-slate-900 pt-1.5 border-t border-slate-300">
+                          <span>{invoiceLang === 'bn' ? 'বর্তমান বাকি' : 'Balance Due'}</span>
+                          <span className="font-mono-num">{formatBDT(previewSale.currentDue, invoiceLang)}</span>
                         </div>
                       </div>
-                    )}
-                    <div className="w-full sm:w-72 space-y-1 text-xs sm:ml-auto">
-                      <div className="flex justify-between">
-                        <span className="text-slate-500">{invoiceLang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
-                        <span className="font-mono-num">{formatBDT(previewSale.subtotal, invoiceLang)}</span>
-                      </div>
-                      {previewSale.discount > 0 && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">{invoiceLang === 'bn' ? 'ছাড়' : 'Discount'}</span>
-                          <span className="font-mono-num">-{formatBDT(previewSale.discount, invoiceLang)}</span>
+                    </div>
+
+                    {/* Classic Signature Block */}
+                    <div className="pt-10 border-t border-slate-300 flex flex-wrap items-end justify-between gap-6 text-xs text-slate-600">
+                      <div className="text-center border-t border-slate-700 pt-1.5 min-w-[155px]">
+                        <div className="text-[11px] font-medium text-slate-800">
+                          {invoiceLang === 'bn' ? 'ক্রেতার স্বাক্ষর' : 'Customer Signature'}
                         </div>
-                      )}
-                      {previewSale.vatAmount > 0 && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">VAT ({previewSale.vatPercent}%)</span>
-                          <span className="font-mono-num">{formatBDT(previewSale.vatAmount, invoiceLang)}</span>
+                      </div>
+                      <div className="text-center text-[11px] italic text-slate-500 max-w-[260px]">
+                        {resolvedFooter}
+                      </div>
+                      <div className="text-center border-t border-slate-700 pt-1.5 min-w-[165px]">
+                        <div className="text-[11px] font-semibold text-slate-900">
+                          {resolvedSignatory}
                         </div>
-                      )}
-                      {previewSale.deliveryCharge > 0 && (
-                        <div className="flex justify-between">
-                          <span className="text-slate-500">{invoiceLang === 'bn' ? 'ডেলিভারি' : 'Delivery'}</span>
-                          <span className="font-mono-num">{formatBDT(previewSale.deliveryCharge, invoiceLang)}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between font-bold text-sm pt-1 border-t border-slate-200">
-                        <span>{invoiceLang === 'bn' ? 'সর্বমোট' : 'Total Amount'}</span>
-                        <span className="font-mono-num">{formatBDT(previewSale.totalAmount, invoiceLang)}</span>
-                      </div>
-                      <div className="flex justify-between text-emerald-700">
-                        <span>{invoiceLang === 'bn' ? 'পরিশোধিত' : 'Paid Amount'}</span>
-                        <span className="font-mono-num">{formatBDT(previewSale.paidAmount, invoiceLang)}</span>
-                      </div>
-                      <div className="flex justify-between text-slate-600">
-                        <span>{invoiceLang === 'bn' ? 'পূর্বের বাকি' : 'Previous Due'}</span>
-                        <span className="font-mono-num">{formatBDT(previewSale.previousDue, invoiceLang)}</span>
-                      </div>
-                      <div className="flex justify-between font-semibold text-amber-700">
-                        <span>{invoiceLang === 'bn' ? 'বর্তমান বাকি' : 'Current Due'}</span>
-                        <span className="font-mono-num">{formatBDT(previewSale.currentDue, invoiceLang)}</span>
                       </div>
                     </div>
                   </div>
+                </div>
+              ) : (
+                /* ───────── MODERN ARCHITECTURAL EXECUTIVE INVOICE ───────── */
+                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-slate-900 print:border-none print:rounded-none">
+                  {/* Top signature bar */}
+                  <div className="h-2 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-700" />
 
-                  <div className="pt-6 border-t border-slate-200 flex flex-wrap items-end justify-between gap-4 text-xs text-slate-500">
-                    <div className="max-w-sm">{resolvedFooter}</div>
-                    <div className="text-center border-t border-slate-400 pt-1 px-4 text-slate-800 ml-auto">
-                      {resolvedSignatory}
+                  <div className="p-5 sm:p-8 space-y-7">
+                    {/* Executive Header */}
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-5 pb-6 border-b border-slate-200">
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        {shop.logoUrl ? (
+                          <img
+                            src={shop.logoUrl}
+                            alt={shop.name}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-xl object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center font-display text-lg font-bold shrink-0">
+                            {shopInitial}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h2 className="text-xl font-display font-bold tracking-tight text-slate-900 leading-tight">
+                            {shop.name}
+                          </h2>
+                          {shop.invoiceHeader && (
+                            <div className="text-xs font-medium text-emerald-800 mt-0.5">
+                              {shop.invoiceHeader}
+                            </div>
+                          )}
+                          <div className="text-xs text-slate-500 mt-1">
+                            {shop.address} · {shop.mobile}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="sm:text-right shrink-0 space-y-1">
+                        <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">
+                          {resolvedTitle}
+                        </div>
+                        <div className="text-xl font-mono font-semibold tracking-tight text-slate-900">
+                          {previewSale.invoiceNumber}
+                        </div>
+                        <div className="text-xs text-slate-500 font-mono">
+                          {formatBDDate(previewSale.date, invoiceLang)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clean Unboxed Metadata Columns */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pb-6 border-b border-slate-100 text-xs">
+                      <div className="sm:col-span-2 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                          {invoiceLang === 'bn' ? 'ক্রেতার বিবরণ' : 'Bill To'}
+                        </div>
+                        <div className="text-base font-display font-semibold text-slate-900">
+                          {previewSale.customerName}
+                          {invCustCode && (
+                            <span className="ml-2 font-mono text-xs font-normal text-slate-400">
+                              {invCustCode}
+                            </span>
+                          )}
+                        </div>
+                        {invCustMobile && (
+                          <div className="font-mono text-slate-600">
+                            {invCustMobile}
+                            {invCustWhatsapp && invCustWhatsapp !== invCustMobile
+                              ? ` · WA ${invCustWhatsapp}`
+                              : ''}
+                          </div>
+                        )}
+                        {invCustAddress && (
+                          <div className="text-slate-500 leading-relaxed max-w-md">
+                            {invCustAddress}
+                          </div>
+                        )}
+                        {invCustomEntries.length > 0 && (
+                          <div className="text-[11px] text-slate-500 pt-1 flex flex-wrap gap-x-4">
+                            {invCustomEntries.map(([k, v]) => (
+                              <span key={k}>
+                                {k}: <strong className="text-slate-800">{v}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-2.5 sm:text-right">
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                            {invoiceLang === 'bn' ? 'পেমেন্ট' : 'Payment'}
+                          </div>
+                          <div className="font-semibold text-slate-900 mt-0.5">
+                            {previewSale.paymentMethod} · {paymentBadge.label}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                            {invoiceLang === 'bn' ? 'ক্যাশিয়ার' : 'Issued By'}
+                          </div>
+                          <div className="font-medium text-slate-700 mt-0.5">
+                            {previewSale.cashierName}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Executive Line-Item Table */}
+                    <div className="overflow-x-auto rounded-lg border border-slate-200">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-slate-900 text-white text-[11px] tracking-wide">
+                            <th className="py-3 px-3.5 font-semibold w-10">#</th>
+                            <th className="py-3 px-3.5 font-semibold">
+                              {invoiceLang === 'bn' ? 'পণ্যের বিবরণ' : 'Item Description'}
+                            </th>
+                            <th className="py-3 px-3.5 font-semibold text-right">
+                              {invoiceLang === 'bn' ? 'পরিমাণ' : 'Quantity'}
+                            </th>
+                            <th className="py-3 px-3.5 font-semibold text-right">
+                              {invoiceLang === 'bn' ? 'একক দর' : 'Unit Rate'}
+                            </th>
+                            <th className="py-3 px-3.5 font-semibold text-right">
+                              {invoiceLang === 'bn' ? 'মোট' : 'Line Total'}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {previewSale.items.map((item, i) => (
+                            <tr key={i} className="even:bg-slate-50/60">
+                              <td className="py-3 px-3.5 font-mono text-slate-400">
+                                {String(i + 1).padStart(2, '0')}
+                              </td>
+                              <td className="py-3 px-3.5 font-medium text-slate-900">
+                                {invoiceLang === 'bn' ? item.productNameBn : item.productNameEn}
+                              </td>
+                              <td className="py-3 px-3.5 text-right font-mono-num text-slate-700 whitespace-nowrap">
+                                {item.qty} {item.unit}
+                              </td>
+                              <td className="py-3 px-3.5 text-right font-mono-num text-slate-600 whitespace-nowrap">
+                                {formatBDT(item.unitPrice, invoiceLang)}
+                              </td>
+                              <td className="py-3 px-3.5 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                                {formatBDT(item.lineTotal, invoiceLang)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* QR Verification + Totals Ledger */}
+                    <div className="flex flex-col sm:flex-row items-start justify-between gap-6 pt-1">
+                      <div className="space-y-4 w-full sm:max-w-[340px]">
+                        {showInvQr && (
+                          <InvoiceQrBlock
+                            value={encryptedQrCode}
+                            lang={invoiceLang}
+                            variant="modern"
+                          />
+                        )}
+                        <div className="space-y-0.5">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                            {invoiceLang === 'bn' ? 'কথায় মোট পরিমাণ' : 'Amount in Words'}
+                          </div>
+                          <div className="text-xs italic text-slate-600 leading-relaxed">
+                            {totalInWords}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="w-full sm:w-80 space-y-2 text-xs sm:ml-auto">
+                        <div className="flex justify-between px-1">
+                          <span className="text-slate-500">{invoiceLang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
+                          <span className="font-mono-num text-slate-800">{formatBDT(previewSale.subtotal, invoiceLang)}</span>
+                        </div>
+                        {previewSale.discount > 0 && (
+                          <div className="flex justify-between px-1">
+                            <span className="text-slate-500">{invoiceLang === 'bn' ? 'ছাড়' : 'Discount'}</span>
+                            <span className="font-mono-num text-slate-800">-{formatBDT(previewSale.discount, invoiceLang)}</span>
+                          </div>
+                        )}
+                        {previewSale.vatAmount > 0 && (
+                          <div className="flex justify-between px-1">
+                            <span className="text-slate-500">VAT ({previewSale.vatPercent}%)</span>
+                            <span className="font-mono-num text-slate-800">{formatBDT(previewSale.vatAmount, invoiceLang)}</span>
+                          </div>
+                        )}
+                        {previewSale.deliveryCharge > 0 && (
+                          <div className="flex justify-between px-1">
+                            <span className="text-slate-500">{invoiceLang === 'bn' ? 'ডেলিভারি' : 'Delivery'}</span>
+                            <span className="font-mono-num text-slate-800">{formatBDT(previewSale.deliveryCharge, invoiceLang)}</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between bg-slate-900 text-white px-3.5 py-2.5 rounded-lg font-semibold text-sm">
+                          <span>{invoiceLang === 'bn' ? 'সর্বমোট' : 'Total Amount'}</span>
+                          <span className="font-mono-num">{formatBDT(previewSale.totalAmount, invoiceLang)}</span>
+                        </div>
+
+                        <div className="flex justify-between px-1 text-emerald-700 font-medium">
+                          <span>{invoiceLang === 'bn' ? 'পরিশোধিত' : 'Paid Amount'}</span>
+                          <span className="font-mono-num">{formatBDT(previewSale.paidAmount, invoiceLang)}</span>
+                        </div>
+                        <div className="flex justify-between px-1 text-slate-500">
+                          <span>{invoiceLang === 'bn' ? 'পূর্বের বাকি' : 'Previous Due'}</span>
+                          <span className="font-mono-num">{formatBDT(previewSale.previousDue, invoiceLang)}</span>
+                        </div>
+                        <div className="flex justify-between px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-900">
+                          <span>{invoiceLang === 'bn' ? 'বর্তমান বাকি' : 'Balance Due'}</span>
+                          <span
+                            className={`font-mono-num ${
+                              previewSale.currentDue > 0 ? 'text-amber-700' : 'text-emerald-700'
+                            }`}
+                          >
+                            {formatBDT(previewSale.currentDue, invoiceLang)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Footer */}
+                    <div className="pt-8 border-t border-slate-200 flex flex-wrap items-end justify-between gap-6 text-xs text-slate-500">
+                      <div className="max-w-sm leading-relaxed">{resolvedFooter}</div>
+                      <div className="text-center min-w-[170px] ml-auto">
+                        <div className="border-b border-slate-400 h-8 mb-1.5" />
+                        <div className="text-[11px] font-semibold text-slate-800">
+                          {resolvedSignatory}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>

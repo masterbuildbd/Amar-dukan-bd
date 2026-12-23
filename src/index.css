@@ -4,6 +4,7 @@
   :root {
     --font-display: 'Outfit', 'Noto Sans Bengali', system-ui, sans-serif;
     --font-sans: 'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, sans-serif;
+    --font-serif-classic: 'Playfair Display', 'Noto Sans Bengali', Georgia, serif;
     --font-mono: 'IBM Plex Mono', monospace;
   }
 
@@ -50,6 +51,10 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.font-serif-classic {
+  font-family: var(--font-serif-classic);
 }
 
 /* Subtle custom scrollbars for high-density data tables & rails */

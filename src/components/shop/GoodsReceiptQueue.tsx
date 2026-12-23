@@ -1,29 +1,33 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeft,
-  Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Database,
   Eye,
   FilterX,
-  Info,
   PackageCheck,
   Plus,
   Search,
-  Star,
   Store,
-  Truck,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
   computeGrnLeadTimeHours,
   computeGrnSummaryMetrics,
-  formatDDMMYYYY as formatDDMMYYYYShared,
+  formatDDMMYYYY,
   isDateInRange,
 } from '../../lib/erpViews';
 import { executeGrnFromSourceTransaction } from '../../lib/firestoreService';
-import { formatBDT, todayISO } from '../../lib/i18n';
+import {
+  buildGrnLineDrafts,
+  getDeliveryHoursTone,
+  getEligibleSourceDocsForGr,
+  GrnLineDraft,
+  isGrnDashboardRowOpen,
+  validateGrnLines,
+} from '../../lib/grWorkflow';
+import { todayISO } from '../../lib/i18n';
 import { convertToBaseQty } from '../../lib/units';
 import { seedFullWorkflowDemoData } from '../../lib/workflowDemoSeed';
 import {
@@ -37,58 +41,8 @@ import {
   Supplier,
 } from '../../types';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
-
-function formatDDMMYYYY(isoDate: string): string {
-  return formatDDMMYYYYShared(isoDate);
-}
-
-interface GrnLineState {
-  productId: string;
-  itemNo: string;
-  itemName: string;
-  itemNameBn: string;
-  brandName: string;
-  packingSize: string;
-  uom: string;
-  orderedQty: number;
-  alreadyReceivedQty: number;
-  remainingQty: number;
-  qtyReceivedText: string;
-  qtyReceived: number;
-  unitPrice: number;
-  expiryDate: string;
-  supplierLotNo: string;
-  manufactureDate: string;
-  quarantine: boolean;
-  productRating: number;
-}
-
-const StarRating: React.FC<{
-  value: number;
-  onChange: (next: number) => void;
-  size?: 'sm' | 'md';
-}> = ({ value, onChange, size = 'sm' }) => {
-  const cls = size === 'md' ? 'w-5 h-5' : 'w-3.5 h-3.5';
-  return (
-    <div className="inline-flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((star) => (
-        <button
-          key={star}
-          type="button"
-          onClick={() => onChange(value === star ? 0 : star)}
-          className="p-0.5 hover:scale-110 transition-transform"
-          aria-label={`Rate ${star} stars`}
-        >
-          <Star
-            className={`${cls} ${
-              star <= value ? 'fill-amber-400 text-amber-400' : 'text-slate-300'
-            }`}
-          />
-        </button>
-      ))}
-    </div>
-  );
-};
+import { GoodsReceiptNoteForm } from './GoodsReceiptNoteForm';
+import { GoodsReceiptPickerTable } from './GoodsReceiptPickerTable';
 
 export interface GoodsReceiptQueueProps {
   overrideShopData?: {
@@ -104,6 +58,8 @@ export interface GoodsReceiptQueueProps {
   initialSelectedSourceId?: string;
 }
 
+type GrViewMode = 'dashboard' | 'picker' | 'form';
+
 export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   overrideShopData,
   developerMode,
@@ -114,22 +70,37 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   const effectiveShopData = overrideShopData || activeShopData;
   const isDeveloper = Boolean(developerMode || session?.portal === 'developer');
 
+  const initialSourceDoc = useMemo(() => {
+    if (!initialSelectedSourceId || !overrideShopData) return null;
+    return overrideShopData.purchases.find((p) => p.id === initialSelectedSourceId) || null;
+  }, [initialSelectedSourceId, overrideShopData]);
+
+  const [viewMode, setViewMode] = useState<GrViewMode>(
+    initialSourceDoc && isDeveloper ? 'form' : 'dashboard'
+  );
+  const [selectedSource, setSelectedSource] = useState<Purchase | null>(
+    initialSourceDoc && isDeveloper ? initialSourceDoc : null
+  );
+  const [previewDoc, setPreviewDoc] = useState<Purchase | null>(null);
+
+  // Dashboard filters
   const [search, setSearch] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [locationFilter, setLocationFilter] = useState('all');
   const [tabFilter, setTabFilter] = useState<'pending' | 'completed' | 'all'>('all');
-  const [selectedSource, setSelectedSource] = useState<Purchase | null>(() => {
-    if (!initialSelectedSourceId || !overrideShopData) return null;
-    return overrideShopData.purchases.find((p) => p.id === initialSelectedSourceId) || null;
-  });
-  const [previewDoc, setPreviewDoc] = useState<Purchase | null>(null);
 
-  // New Goods Receipt Note state
-  const [lines, setLines] = useState<GrnLineState[]>([]);
+  // New Goods Receipt Note form state
+  const [lines, setLines] = useState<GrnLineDraft[]>(() =>
+    initialSourceDoc && overrideShopData
+      ? buildGrnLineDrafts(initialSourceDoc, overrideShopData.products, todayISO())
+      : []
+  );
   const [supplierServiceRating, setSupplierServiceRating] = useState(0);
   const [challanNo, setChallanNo] = useState('');
-  const [warehouseTo, setWarehouseTo] = useState('Main Store');
+  const [warehouseTo, setWarehouseTo] = useState(
+    initialSourceDoc?.warehouseTo || overrideShopData?.shop?.warehouses?.[0] || 'Main Store'
+  );
   const [paidAmount, setPaidAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
   const [grNote, setGrNote] = useState('');
@@ -144,31 +115,44 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   const purchases = effectiveShopData?.purchases || [];
   const warehouses = shop?.warehouses?.length ? shop.warehouses : ['Main Store'];
 
+  const eligibleSourceDocs = useMemo(
+    () => getEligibleSourceDocsForGr(purchases),
+    [purchases]
+  );
+
   const allGrnBaseDocs = useMemo(() => {
+    const grnSourceIds = new Set(
+      purchases.filter((p) => p.type === 'GRN' && p.sourceDocId).map((p) => p.sourceDocId as string)
+    );
     return [...purchases]
       .filter((p) => {
+        const isGrn = p.type === 'GRN';
+        if (isGrn) return true;
+        if (grnSourceIds.has(p.id)) return false;
+        const isCompletedPo = p.type === 'PO' && p.status === 'received';
         const isOpenPo =
           p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received');
         const isApprovedPrn =
           (p.type === 'PR' || p.type === 'PR_CASH') &&
           (p.status === 'approved' || p.status === 'partially_received');
-        const isCompletedGrn = p.type === 'GRN' || (p.type === 'PO' && p.status === 'received');
-        return isOpenPo || isApprovedPrn || isCompletedGrn;
+        return isCompletedPo || isOpenPo || isApprovedPrn;
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }, [purchases]);
 
   const enrichedDocs = useMemo(() => {
     return allGrnBaseDocs.map((doc) => {
-      const isOpen =
-        (doc.type === 'PO' && (doc.status === 'ordered' || doc.status === 'partially_received')) ||
-        ((doc.type === 'PR' || doc.type === 'PR_CASH') &&
-          (doc.status === 'approved' || doc.status === 'partially_received'));
       const sourcePo = doc.sourceDocId
         ? purchases.find((p) => p.id === doc.sourceDocId)
         : undefined;
+      const isOpen = isGrnDashboardRowOpen(doc, sourcePo);
       const poDate = doc.type === 'GRN' ? sourcePo?.date || doc.date : doc.date;
-      const receiptDate = doc.type === 'GRN' ? doc.date : doc.status === 'received' ? (doc.updatedAt || doc.date) : '';
+      const receiptDate =
+        doc.type === 'GRN'
+          ? doc.date
+          : doc.status === 'received'
+          ? doc.updatedAt || doc.date
+          : '';
       const leadTimeHours = receiptDate
         ? computeGrnLeadTimeHours(poDate, receiptDate)
         : computeGrnLeadTimeHours(poDate, todayISO());
@@ -226,11 +210,6 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
     return { pending, completed, all: pending + completed };
   }, [enrichedDocs]);
 
-  const netTotal = useMemo(
-    () => lines.reduce((acc, l) => acc + Math.max(0, l.qtyReceived) * l.unitPrice, 0),
-    [lines]
-  );
-
   if (!effectiveShopData || !session || !shop) return null;
 
   const triggerRefresh = async () => {
@@ -257,12 +236,11 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
         actorRole: session.role,
       });
 
-      setTabFilter('pending');
       await triggerRefresh();
       setNotice(
         language === 'bn'
-          ? `সম্পূর্ণ ডেমো ডাটা যোগ হয়েছে! (সাপ্লায়ার: +${res.suppliersAdded}, পণ্য: +${res.productsAdded}, PRN/PO/GRN: +${res.purchasesAdded}, ট্রান্সফার: +${res.transfersAdded}, HR: +${res.hrAdded})`
-          : `Demo data loaded! (Suppliers: +${res.suppliersAdded}, Items: +${res.productsAdded}, PRN/PO/GRN: +${res.purchasesAdded}, Transfers: +${res.transfersAdded}, HR: +${res.hrAdded})`
+          ? `সম্পূর্ণ ডেমো ডাটা যোগ হয়েছে! (সাপ্লায়ার: +${res.suppliersAdded}, পণ্য: +${res.productsAdded}, PRN/PO/GRN: +${res.purchasesAdded})`
+          : `Demo data loaded! (Suppliers: +${res.suppliersAdded}, Items: +${res.productsAdded}, PRN/PO/GRN: +${res.purchasesAdded})`
       );
     } catch (err) {
       setErrorNotice(err instanceof Error ? err.message : 'Failed to load demo data.');
@@ -271,34 +249,9 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
     }
   };
 
-  const openGrnPage = (doc: Purchase) => {
-    const mapped: GrnLineState[] = doc.items.map((item) => {
-      const prod = products.find((p) => p.id === item.productId);
-      const ordered = item.orderedQty ?? item.qty;
-      const already = item.receivedQty ?? 0;
-      const remaining = Math.max(0, Number((ordered - already).toFixed(4)));
-      return {
-        productId: item.productId,
-        itemNo: item.productNumber || prod?.productNumber || item.productCode || prod?.code || '—',
-        itemName: item.productName || prod?.nameEn || 'Item',
-        itemNameBn: prod?.nameBn || '—',
-        brandName: prod?.brand || 'N/A',
-        packingSize: item.unit || prod?.baseUnit || 'unit',
-        uom: item.unit || prod?.baseUnit || 'unit',
-        orderedQty: ordered,
-        alreadyReceivedQty: already,
-        remainingQty: remaining,
-        qtyReceivedText: remaining > 0 ? String(remaining) : '',
-        qtyReceived: remaining > 0 ? remaining : 0,
-        unitPrice: item.unitPrice,
-        expiryDate: '',
-        supplierLotNo: '',
-        manufactureDate: '',
-        quarantine: false,
-        productRating: 0,
-      };
-    });
-    setLines(mapped);
+  const openGrnFormForSource = (doc: Purchase) => {
+    if (!isDeveloper) return;
+    setLines(buildGrnLineDrafts(doc, products, todayISO()));
     setSupplierServiceRating(0);
     setChallanNo('');
     setWarehouseTo(doc.warehouseTo || warehouses[0]);
@@ -308,31 +261,24 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
     setNotice('');
     setErrorNotice('');
     setSelectedSource(doc);
+    setViewMode('form');
   };
 
   const handleConfirmGrn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSource) return;
+    if (!selectedSource || !isDeveloper) return;
 
-    const receivingLines = lines.filter((l) => l.qtyReceived > 0);
-    if (receivingLines.length === 0) {
-      setErrorNotice(
-        language === 'bn'
-          ? 'অন্তত একটি পণ্যের Qty Received লিখুন।'
-          : 'Please enter Qty Received for at least one item.'
-      );
+    const validation = validateGrnLines(lines);
+    if (!validation.valid) {
+      setErrorNotice(language === 'bn' ? validation.errorMessageBn : validation.errorMessageEn);
       return;
     }
 
-    const missingExpiry = receivingLines.filter((l) => !l.expiryDate.trim());
-    if (missingExpiry.length > 0) {
-      setErrorNotice(
-        language === 'bn'
-          ? `প্রতিটি পণ্যের Expiry Date (মেয়াদোত্তীর্ণের তারিখ) দেওয়া বাধ্যতামূলক। বাকি আছে: ${missingExpiry.map((m) => m.itemName).join(', ')}`
-          : `Expiry Date is required for every received item. Missing for: ${missingExpiry.map((m) => m.itemName).join(', ')}`
-      );
-      return;
-    }
+    const receivingLines = validation.receivingLines;
+    const netTotal = receivingLines.reduce(
+      (acc, l) => acc + Math.max(0, l.qtyReceived) * l.unitPrice,
+      0
+    );
 
     setBusy(true);
     setErrorNotice('');
@@ -366,7 +312,8 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
 
       const isPrepaidCash =
         selectedSource.type === 'PR_CASH' || Boolean(selectedSource.cashPrepaid);
-      const grnRef = `${shop.shopCode}-GR-${String(purchases.length + 1).padStart(4, '0')}`;
+      const grnSeq = purchases.filter((p) => p.type === 'GRN').length + 1;
+      const grnRef = `GRN ${String(grnSeq).padStart(6, '0')}`;
       const generatedPoRef =
         selectedSource.linkedPoRef ||
         (selectedSource.type === 'PO'
@@ -412,11 +359,12 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
       );
 
       setSelectedSource(null);
+      setViewMode('dashboard');
       await triggerRefresh();
       setNotice(
         language === 'bn'
-          ? `Goods Receipt (${grnRef}) সম্পন্ন! স্টক ও Expiry Date আপডেট হয়েছে। নতুন PO নম্বর: ${generatedPoRef}`
-          : `Goods Receipt (${grnRef}) saved! Stock & expiry dates updated. Generated PO No: ${generatedPoRef}`
+          ? `Goods Receipt (${grnRef}) সংরক্ষণ হয়েছে! স্টক ও Expiry Date আপডেট হয়েছে।`
+          : `Goods Receipt (${grnRef}) saved! Stock, ratings, and expiry dates updated.`
       );
       setPreviewDoc(created);
     } catch (err) {
@@ -426,322 +374,87 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
     }
   };
 
-  // IMAGE 2: NEW GOODS RECEIPT NOTE FULL PAGE
-  if (selectedSource) {
-    const sup = suppliers.find((s) => s.id === selectedSource.supplierId);
-    const displayPoNo = selectedSource.linkedPoRef || selectedSource.referenceNo;
-    const displaySupCode = sup?.id ? `SPL-${sup.id.slice(-6).toUpperCase()}` : 'SPL-000001';
-
+  // SCREEN 3: NEW GOODS RECEIPT NOTE (matching Screenshots 3 & 4)
+  if (viewMode === 'form' && selectedSource && isDeveloper) {
+    const supplier = suppliers.find((s) => s.id === selectedSource.supplierId);
     return (
-      <form onSubmit={handleConfirmGrn} className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSelectedSource(null)}
-              className="erp-btn-secondary py-1.5"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{language === 'bn' ? 'তালিকায় ফিরুন' : 'Back to Queue'}</span>
-            </button>
-            <h1 className="text-xl font-display font-bold text-slate-900">
-              New Goods Receipt Note
-            </h1>
-          </div>
-          <span className="text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg">
-            PO Number auto-generates after GRN receipt
-          </span>
-        </div>
+      <GoodsReceiptNoteForm
+        sourceDoc={selectedSource}
+        supplier={supplier}
+        lines={lines}
+        supplierServiceRating={supplierServiceRating}
+        warehouseTo={warehouseTo}
+        challanNo={challanNo}
+        paidAmount={paidAmount}
+        paymentMethod={paymentMethod}
+        grNote={grNote}
+        busy={busy}
+        errorNotice={errorNotice}
+        language={language}
+        onChangeLines={setLines}
+        onChangeSupplierRating={setSupplierServiceRating}
+        onChangeWarehouseTo={setWarehouseTo}
+        onChangeChallanNo={setChallanNo}
+        onChangePaidAmount={setPaidAmount}
+        onChangePaymentMethod={setPaymentMethod}
+        onChangeGrNote={setGrNote}
+        onBack={() => {
+          setErrorNotice('');
+          setSelectedSource(null);
+          setViewMode('picker');
+        }}
+        onSubmit={handleConfirmGrn}
+      />
+    );
+  }
 
+  // SCREEN 2: SELECT CONFIRMED PO TABLE (matching Screenshot 2)
+  if (viewMode === 'picker' && isDeveloper) {
+    return (
+      <div className="space-y-4">
+        {notice && (
+          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{notice}</span>
+          </div>
+        )}
         {errorNotice && (
           <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-900">
             {errorNotice}
           </div>
         )}
-
-        {/* PO Information Exact 4-Column Table (matching Screenshot 2) */}
-        <div className="space-y-2">
-          <h2 className="text-sm font-semibold text-slate-800">PO Information</h2>
-          <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs border-collapse">
-                <tbody className="divide-y divide-slate-200">
-                  <tr>
-                    <td className="w-40 px-3.5 py-2.5 bg-slate-100/80 font-semibold text-slate-700 border-r border-slate-200">
-                      PO No
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono font-semibold text-slate-900 border-r border-slate-200">
-                      {displayPoNo.replace(/^PO-/, 'PON ')}
-                    </td>
-                    <td className="w-40 px-3.5 py-2.5 bg-slate-100/80 font-semibold text-slate-700 border-r border-slate-200">
-                      Supplier No
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono font-semibold text-slate-900">
-                      {displaySupCode.replace('-', ' ')}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-3.5 py-2.5 bg-slate-100/80 font-semibold text-slate-700 border-r border-slate-200">
-                      Date
-                    </td>
-                    <td className="px-3.5 py-2.5 font-mono text-slate-800 border-r border-slate-200">
-                      {formatDDMMYYYY(selectedSource.date)}
-                    </td>
-                    <td className="px-3.5 py-2.5 bg-slate-100/80 font-semibold text-slate-700 border-r border-slate-200">
-                      Supplier Name
-                    </td>
-                    <td className="px-3.5 py-2.5 font-medium text-slate-900">
-                      {selectedSource.supplierName || 'Assigned Supplier'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-3.5 py-2.5 bg-slate-100/80 font-semibold text-slate-700 border-r border-slate-200">
-                      Department Name
-                    </td>
-                    <td className="px-3.5 py-2.5 text-slate-800 border-r border-slate-200">
-                      {selectedSource.department || 'Operation'}
-                    </td>
-                    <td className="px-3.5 py-2.5 bg-slate-100/80 font-semibold text-slate-700 border-r border-slate-200">
-                      Location Name
-                    </td>
-                    <td className="px-3.5 py-1.5">
-                      <input
-                        type="text"
-                        value={warehouseTo}
-                        onChange={(e) => setWarehouseTo(e.target.value)}
-                        className="w-full max-w-xs px-2 py-1 text-xs text-slate-900 border border-transparent hover:border-slate-300 focus:border-emerald-600 rounded bg-transparent focus:bg-white focus:outline-none"
-                        required
-                      />
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        {/* Supplier Service Rating (matching Screenshot 2) */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="text-xs font-semibold text-slate-900">Supplier Service Rating</span>
-            <StarRating value={supplierServiceRating} onChange={setSupplierServiceRating} size="md" />
-          </div>
-          <div className="w-full flex items-center gap-2 px-3.5 py-2 rounded-md bg-sky-50 border border-sky-200/80 text-xs text-sky-900">
-            <Info className="w-4 h-4 text-sky-500 shrink-0" />
-            <span>Note: Zero point means no evaluation!</span>
-          </div>
-        </div>
-
-        {/* Full 15-Column GRN Verification Table (matching Screenshot 2) */}
-        <div className="erp-card overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700">
-                <tr>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">#</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Item No</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Item Name</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Item Name (Other Lang)</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Brand Name</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Packing Size</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">UOM</th>
-                  <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap">Qty Ordered</th>
-                  <th className="px-2.5 py-2.5 font-semibold text-right whitespace-nowrap">Remaining</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Qty Received *</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Expiry Date *</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Supplier Lot No</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Manufacture Date</th>
-                  <th className="px-2.5 py-2.5 font-semibold text-center whitespace-nowrap">Quarantine</th>
-                  <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">Product Rating</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {lines.map((line, idx) => (
-                  <tr key={`${line.productId}-${idx}`} className="hover:bg-slate-50/50">
-                    <td className="px-2.5 py-2 font-mono text-slate-500">{idx + 1}</td>
-                    <td className="px-2.5 py-2 font-mono text-slate-700 whitespace-nowrap">{line.itemNo}</td>
-                    <td className="px-2.5 py-2 font-semibold text-slate-900 whitespace-nowrap">{line.itemName}</td>
-                    <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap">{line.itemNameBn}</td>
-                    <td className="px-2.5 py-2 text-slate-500 whitespace-nowrap">{line.brandName}</td>
-                    <td className="px-2.5 py-2 text-slate-600 whitespace-nowrap">{line.packingSize}</td>
-                    <td className="px-2.5 py-2 font-mono text-slate-700 whitespace-nowrap">{line.uom}</td>
-                    <td className="px-2.5 py-2 text-right font-mono-num text-slate-700">{line.orderedQty}</td>
-                    <td className="px-2.5 py-2 text-right font-mono-num font-semibold text-indigo-700">{line.remainingQty}</td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={line.qtyReceivedText}
-                        placeholder="0"
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          if (raw === '' || /^\d*\.?\d*$/.test(raw)) {
-                            const parsed = raw === '' || raw === '.' ? 0 : Number(raw);
-                            setLines((prev) =>
-                              prev.map((row, i) =>
-                                i === idx
-                                  ? { ...row, qtyReceivedText: raw, qtyReceived: Number.isFinite(parsed) ? parsed : 0 }
-                                  : row
-                              )
-                            );
-                          }
-                        }}
-                        className="w-20 px-2 py-1 text-right text-xs border border-slate-300 rounded font-mono-num bg-white focus:border-emerald-600 focus:outline-none"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="date"
-                        required={line.qtyReceived > 0}
-                        value={line.expiryDate}
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((row, i) => (i === idx ? { ...row, expiryDate: e.target.value } : row))
-                          )
-                        }
-                        className={`px-2 py-1 text-xs border rounded font-mono ${
-                          line.qtyReceived > 0 && !line.expiryDate
-                            ? 'border-rose-400 bg-rose-50/50'
-                            : 'border-emerald-300 bg-white'
-                        }`}
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="text"
-                        value={line.supplierLotNo}
-                        placeholder="Lot #"
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((row, i) => (i === idx ? { ...row, supplierLotNo: e.target.value } : row))
-                          )
-                        }
-                        className="w-24 px-2 py-1 text-xs border border-slate-200 rounded font-mono bg-white"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2">
-                      <input
-                        type="date"
-                        value={line.manufactureDate}
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((row, i) => (i === idx ? { ...row, manufactureDate: e.target.value } : row))
-                          )
-                        }
-                        className="px-2 py-1 text-xs border border-slate-200 rounded font-mono bg-white"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2 text-center">
-                      <input
-                        type="checkbox"
-                        checked={line.quarantine}
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((row, i) => (i === idx ? { ...row, quarantine: e.target.checked } : row))
-                          )
-                        }
-                        className="w-4 h-4 rounded border-slate-300 text-amber-600 cursor-pointer"
-                      />
-                    </td>
-                    <td className="px-2.5 py-2 whitespace-nowrap">
-                      <StarRating
-                        value={line.productRating}
-                        onChange={(rating) =>
-                          setLines((prev) =>
-                            prev.map((row, i) => (i === idx ? { ...row, productRating: rating } : row))
-                          )
-                        }
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Bottom Payment / Challan / Confirm Strip */}
-        <div className="erp-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Supplier Challan No.</label>
-            <input
-              type="text"
-              value={challanNo}
-              onChange={(e) => setChallanNo(e.target.value)}
-              placeholder="e.g., CH-2026-01"
-              className="erp-input font-mono"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Paid Now (৳)</label>
-            <input
-              type="number"
-              min={0}
-              value={paidAmount}
-              onChange={(e) => setPaidAmount(Number(e.target.value))}
-              className="erp-input font-mono-num"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Payment Method</label>
-            <select
-              value={paymentMethod}
-              onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-              className="erp-select"
-            >
-              <option value="Cash">Cash</option>
-              <option value="Bank">Bank</option>
-              <option value="bKash">bKash</option>
-              <option value="Nagad">Nagad</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Notes</label>
-            <input
-              type="text"
-              value={grNote}
-              onChange={(e) => setGrNote(e.target.value)}
-              placeholder="Inspection remarks..."
-              className="erp-input"
-            />
-          </div>
-          <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
-            <div className="text-sm font-bold text-slate-900 font-mono-num">
-              GRN Total: {formatBDT(netTotal, language)}
-            </div>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setSelectedSource(null)} className="erp-btn-secondary">
-                Cancel
-              </button>
-              <button type="submit" disabled={busy} className="erp-btn-primary">
-                <Truck className="w-4 h-4" />
-                <span>{busy ? 'Receiving...' : 'Confirm Goods Receipt Note (GRN)'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </form>
+        <GoodsReceiptPickerTable
+          eligibleDocs={eligibleSourceDocs}
+          defaultWarehouse={warehouses[0]}
+          language={language}
+          demoBusy={demoBusy}
+          onSelectDoc={openGrnFormForSource}
+          onBack={() => setViewMode('dashboard')}
+          onLoadDemo={handleLoadDemoData}
+        />
+      </div>
     );
   }
 
-  // GOODS RECEIPTS GRN DASHBOARD (matching Screenshot)
-  const firstOpenDoc = enrichedDocs.find((r) => r.isOpen)?.doc;
-  const hasFilters = Boolean(search || fromDate || toDate || locationFilter !== 'all' || tabFilter !== 'all');
+  // SCREEN 1: GOODS RECEIPTS GRN DASHBOARD (matching Screenshot 1)
+  const hasFilters = Boolean(
+    search || fromDate || toDate || locationFilter !== 'all' || tabFilter !== 'all'
+  );
   const locationOptions = Array.from(
     new Set([...warehouses, ...enrichedDocs.map((r) => r.locationName).filter(Boolean)])
   );
 
   return (
     <div className="space-y-4">
-      {/* Dark Navy Header + Filter Bar + 5 KPI Cards Container */}
       <div className="rounded-xl overflow-hidden border border-slate-200 bg-white">
-        <div className="bg-[#0F172A] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+        {/* Dark Navy Banner Header */}
+        <div className="bg-[#182235] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-white shrink-0">
-              <Store className="w-5 h-5" />
+            <div className="w-8 h-8 rounded-md bg-white/10 border border-white/15 flex items-center justify-center text-white shrink-0">
+              <PackageCheck className="w-4 h-4" />
             </div>
             <div>
-              <h1 className="text-lg font-display font-bold text-white leading-tight">
+              <h1 className="text-lg font-display font-bold text-white leading-tight tracking-tight">
                 {language === 'bn' ? 'গুডস রিসিপ্ট (GRN)' : 'Goods Receipts GRN'}
               </h1>
               {!isDeveloper && (
@@ -759,7 +472,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
               type="button"
               onClick={handleLoadDemoData}
               disabled={demoBusy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-700 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-700 hover:bg-slate-600 text-slate-100 border border-slate-600 transition-colors whitespace-nowrap"
             >
               <Database className="w-3.5 h-3.5" />
               <span>{demoBusy ? 'Loading...' : 'Load Demo POs'}</span>
@@ -767,62 +480,69 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
           )}
         </div>
 
-        {/* Filter Row matching Screenshot */}
-        <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-end gap-3">
+        {/* Filter Toolbar matching Screenshot 1 */}
+        <div className="px-4 py-3 border-b border-slate-200/80 flex flex-wrap xl:flex-nowrap items-end gap-2 bg-white">
           {isDeveloper ? (
             <button
               type="button"
               onClick={() => {
-                if (firstOpenDoc) {
-                  openGrnPage(firstOpenDoc);
-                } else {
-                  setTabFilter('pending');
-                }
+                setNotice('');
+                setErrorNotice('');
+                setViewMode('picker');
               }}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#1D4E89] hover:bg-[#163D6C] text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-[11px] font-bold tracking-wide uppercase rounded-md bg-[#235391] hover:bg-[#1B4275] text-white transition-colors whitespace-nowrap shrink-0 shadow-xs"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{language === 'bn' ? 'নতুন GR তৈরি করুন' : 'Create New GR'}</span>
-              <span className="px-1.5 py-0.5 text-[10px] font-mono-num rounded bg-white/20 text-white">
-                {counts.pending}
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              <span>{language === 'bn' ? 'নতুন GR' : 'CREATE NEW GR'}</span>
+              <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-white text-[#235391] leading-none">
+                {eligibleSourceDocs.length}
               </span>
             </button>
           ) : (
-            <div className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-100 border border-slate-200 text-slate-700 whitespace-nowrap">
+            <div className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-slate-100 border border-slate-200 text-slate-700 whitespace-nowrap shrink-0">
               <PackageCheck className="w-3.5 h-3.5 text-slate-500" />
               <span>
                 {language === 'bn' ? 'অপেক্ষমাণ GR' : 'Open Receipts'}:{' '}
-                <span className="font-mono-num text-slate-900">{counts.pending}</span>
+                <span className="font-mono-num text-slate-900">{eligibleSourceDocs.length}</span>
               </span>
             </div>
           )}
 
-          <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">From Date</label>
+          <div className="shrink-0">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              From Date
+            </label>
             <input
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#1D4E89] focus:bg-white"
+              aria-label="From date"
+              className="w-[126px] px-2 py-1.5 text-[11px] font-mono-num border border-slate-200 rounded-md bg-slate-50/80 text-slate-800 focus:outline-none focus:border-[#235391] focus:bg-white"
             />
           </div>
 
-          <div>
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">To Date</label>
+          <div className="shrink-0">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              To Date
+            </label>
             <input
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
-              className="px-2.5 py-1.5 text-xs font-mono-num border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#1D4E89] focus:bg-white"
+              aria-label="To date"
+              className="w-[126px] px-2 py-1.5 text-[11px] font-mono-num border border-slate-200 rounded-md bg-slate-50/80 text-slate-800 focus:outline-none focus:border-[#235391] focus:bg-white"
             />
           </div>
 
-          <div className="min-w-[150px]">
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Location Name</label>
+          <div className="w-[130px] shrink-0">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Location Name
+            </label>
             <select
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#1D4E89] focus:bg-white"
+              aria-label="Location name"
+              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-slate-50/80 text-slate-800 focus:outline-none focus:border-[#235391] focus:bg-white"
             >
               <option value="all">All Locations</option>
               {locationOptions.map((loc) => (
@@ -833,108 +553,137 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
             </select>
           </div>
 
-          <div className="min-w-[120px]">
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Status</label>
+          <div className="w-[88px] shrink-0">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Status
+            </label>
             <select
               value={tabFilter}
               onChange={(e) => setTabFilter(e.target.value as 'pending' | 'completed' | 'all')}
-              className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#1D4E89] focus:bg-white"
+              aria-label="Status filter"
+              className="w-full px-2 py-1.5 text-xs border border-slate-200 rounded-md bg-slate-50/80 text-slate-800 focus:outline-none focus:border-[#235391] focus:bg-white"
             >
-              <option value="all">All ({counts.all})</option>
+              <option value="all">All</option>
               <option value="pending">Open ({counts.pending})</option>
               <option value="completed">Closed ({counts.completed})</option>
             </select>
           </div>
 
-          <div className="flex-1 min-w-[180px]">
-            <label className="block text-[11px] font-medium text-slate-500 mb-1">Search</label>
-            <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 focus-within:border-[#1D4E89] focus-within:bg-white">
+          <div className="flex-1 min-w-[115px]">
+            <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+              Search
+            </label>
+            <div className="flex items-center gap-1.5 bg-slate-50/80 border border-slate-200 rounded-md px-2 py-1.5 focus-within:border-[#235391] focus-within:bg-white">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search GR, PO, supplier..."
-                className="w-full text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+                placeholder="Search"
+                aria-label="Search goods receipts"
+                className="w-full min-w-0 text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#15803D] text-white font-mono-num whitespace-nowrap">
+          <div className="flex items-center gap-1.5 shrink-0 pb-0.5">
+            <span className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-full bg-[#388E3C] text-white font-mono-num whitespace-nowrap">
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>{queueRows.length} results</span>
             </span>
-            {hasFilters && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('');
-                  setFromDate('');
-                  setToDate('');
-                  setLocationFilter('all');
-                  setTabFilter('all');
-                }}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors whitespace-nowrap"
-              >
-                <FilterX className="w-3.5 h-3.5" />
-                <span>Clear Filters</span>
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={!hasFilters}
+              onClick={() => {
+                setSearch('');
+                setFromDate('');
+                setToDate('');
+                setLocationFilter('all');
+                setTabFilter('all');
+              }}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-medium rounded-md border transition-colors whitespace-nowrap ${
+                hasFilters
+                  ? 'border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <FilterX className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'মুছুন' : 'Clear'}</span>
+            </button>
           </div>
         </div>
 
-        {/* 5 KPI Summary Cards matching Screenshot */}
-        <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 bg-slate-50/50">
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
-            <div className="text-[11px] font-medium text-slate-500">
-              {language === 'bn' ? 'মোট রিসিপ্ট' : 'Total Receipts'}
+        {/* 5 KPI Summary Cards matching Screenshot 1 */}
+        <div className="p-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 bg-slate-50/40">
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
+              <ClipboardList className="w-5 h-5" />
             </div>
-            <div className="text-xl font-display font-bold font-mono-num text-slate-900 mt-1">
-              {kpiMetrics.total}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 px-4 py-3">
-            <div className="text-[11px] font-medium text-emerald-700">
-              {language === 'bn' ? 'খোলা (Open)' : 'Open'}
-            </div>
-            <div className="text-xl font-display font-bold font-mono-num text-emerald-900 mt-1">
-              {kpiMetrics.open}
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-slate-500 truncate">
+                {language === 'bn' ? 'মোট রিসিপ্ট' : 'Total Receipts'}
+              </div>
+              <div className="text-xl font-display font-bold font-mono-num text-slate-900 leading-tight">
+                {kpiMetrics.total}
+              </div>
             </div>
           </div>
 
-          <div className="rounded-lg border border-rose-200 bg-rose-50/40 px-4 py-3">
-            <div className="text-[11px] font-medium text-rose-700">
-              {language === 'bn' ? 'বন্ধ (Closed)' : 'Closed'}
-            </div>
-            <div className="text-xl font-display font-bold font-mono-num text-rose-900 mt-1">
-              {kpiMetrics.closed}
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3">
-            <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1">
-              <Clock className="w-3 h-3 text-slate-400" />
-              <span>{language === 'bn' ? 'গড় ডেলিভারি সময়' : 'Avg Lead Time'}</span>
-            </div>
-            <div className="flex items-baseline gap-1.5 mt-1">
-              <span className="text-xl font-display font-bold font-mono-num text-slate-900">
-                {kpiMetrics.avgLeadHours}
-              </span>
-              <span className="text-[11px] text-slate-500">hours</span>
-            </div>
-            <div className="text-[10px] text-slate-400 font-mono-num">
-              {kpiMetrics.avgLeadDays} days
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 flex items-center gap-3">
+            <span className="w-5 h-5 rounded-full bg-emerald-600 ring-2 ring-emerald-200 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                {language === 'bn' ? 'খোলা' : 'Open'}
+              </div>
+              <div className="text-xl font-display font-bold font-mono-num text-emerald-900 leading-tight">
+                {kpiMetrics.open}
+              </div>
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 col-span-2 sm:col-span-1">
-            <div className="text-[11px] font-medium text-slate-500">
-              {language === 'bn' ? 'সরবরাহকারী সংখ্যা' : 'Suppliers'}
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 flex items-center gap-3">
+            <span className="w-5 h-5 rounded-full bg-rose-700 ring-2 ring-rose-200 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">
+                {language === 'bn' ? 'বন্ধ' : 'Closed'}
+              </div>
+              <div className="text-xl font-display font-bold font-mono-num text-rose-900 leading-tight">
+                {kpiMetrics.closed}
+              </div>
             </div>
-            <div className="text-xl font-display font-bold font-mono-num text-slate-900 mt-1">
-              {kpiMetrics.uniqueSuppliers}
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700 shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-600 truncate">
+                {language === 'bn' ? 'গড় সময়' : 'Avg Lead Time'}
+              </div>
+              <div className="flex items-baseline gap-1 leading-tight">
+                <span className="text-xl font-display font-bold font-mono-num text-slate-900">
+                  {kpiMetrics.avgLeadHours}
+                </span>
+                <span className="text-[11px] text-slate-500">hours</span>
+              </div>
+              <div className="text-[10px] text-slate-400 font-mono-num leading-none mt-0.5">
+                {kpiMetrics.avgLeadDays} days
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-200 bg-white px-4 py-3 flex items-center gap-3 col-span-2 sm:col-span-1">
+            <div className="w-9 h-9 rounded-lg bg-amber-50 flex items-center justify-center text-amber-800 shrink-0">
+              <Store className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-slate-500 truncate">
+                {language === 'bn' ? 'সরবরাহকারী' : 'Suppliers'}
+              </div>
+              <div className="text-xl font-display font-bold font-mono-num text-slate-900 leading-tight">
+                {kpiMetrics.uniqueSuppliers}
+              </div>
             </div>
           </div>
         </div>
@@ -952,25 +701,43 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
         </div>
       )}
 
-      {/* 11-Column Goods Receipts GRN Table matching Screenshot */}
+      {/* 11-Column Goods Receipts GRN Table matching Screenshot 1 */}
       <div className="erp-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="px-2.5 py-2.5 font-semibold w-8">#</th>
-                <th className="px-2.5 py-2.5 font-semibold leading-tight">Supplier Name</th>
-                <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">GR No.</th>
-                <th className="px-2.5 py-2.5 font-semibold whitespace-nowrap">PO No</th>
-                <th className="px-2.5 py-2.5 font-semibold leading-tight whitespace-nowrap">PO Date</th>
-                <th className="px-2.5 py-2.5 font-semibold leading-tight whitespace-nowrap">Receipt Date</th>
-                <th className="px-2.5 py-2.5 font-semibold text-center leading-tight">
-                  Lead (hrs)
+                <th className="px-2.5 py-2.5 font-semibold w-8 text-center">#</th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px]">
+                  Supplier Name
                 </th>
-                <th className="px-2.5 py-2.5 font-semibold leading-tight">Dept.</th>
-                <th className="px-2.5 py-2.5 font-semibold leading-tight">Location</th>
-                <th className="px-2.5 py-2.5 font-semibold text-center whitespace-nowrap">Status</th>
-                <th className="px-2.5 py-2.5 font-semibold text-center whitespace-nowrap">Actions</th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  GR No.
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  PO No
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  PO Date
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  Receipt Date
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  Delivery Time (Hrs)
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  Department Name
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  Location Name
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  Status
+                </th>
+                <th className="px-2.5 py-2.5 font-semibold text-center uppercase tracking-wider text-[10px] whitespace-nowrap">
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -987,7 +754,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
                         type="button"
                         onClick={handleLoadDemoData}
                         disabled={demoBusy}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
                       >
                         <Database className="w-3.5 h-3.5" />
                         <span>
@@ -999,40 +766,70 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
                 </tr>
               ) : (
                 queueRows.map((row, idx) => {
-                  const { doc, isOpen, poDate, receiptDate, leadTimeHours, grNo, poNo, locationName } =
-                    row;
+                  const {
+                    doc,
+                    isOpen,
+                    poDate,
+                    receiptDate,
+                    leadTimeHours,
+                    grNo,
+                    poNo,
+                    locationName,
+                  } = row;
+                  const tone = getDeliveryHoursTone(leadTimeHours);
                   return (
                     <tr key={doc.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="px-2.5 py-2.5 font-mono-num text-slate-500">{idx + 1}</td>
-                      <td className="px-2.5 py-2.5 font-medium text-slate-900 max-w-[155px] truncate" title={doc.supplierName || 'Assigned Supplier'}>
+                      <td className="px-2.5 py-2.5 text-center font-mono-num text-slate-500">
+                        {idx + 1}
+                      </td>
+                      <td
+                        className="px-2.5 py-2.5 text-center font-medium text-slate-900 max-w-[180px] truncate"
+                        title={doc.supplierName || 'Assigned Supplier'}
+                      >
                         {doc.supplierName || 'Assigned Supplier'}
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono-num font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 text-center font-mono-num font-semibold text-slate-900 whitespace-nowrap">
                         {grNo}
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono-num text-slate-700 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 text-center font-mono-num text-slate-700 whitespace-nowrap">
                         {poNo}
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono-num text-slate-600 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 text-center font-mono-num text-slate-600 whitespace-nowrap">
                         {formatDDMMYYYY(poDate)}
                       </td>
-                      <td className="px-2.5 py-2.5 font-mono-num text-slate-600 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 text-center font-mono-num text-slate-600 whitespace-nowrap">
                         {receiptDate ? formatDDMMYYYY(receiptDate) : '—'}
                       </td>
                       <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
-                        <span className="inline-block px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono-num text-[11px] text-slate-700">
-                          {leadTimeHours}
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border font-mono-num text-[11px] font-medium ${
+                            tone === 'delayed'
+                              ? 'bg-sky-50 border-sky-200 text-slate-800'
+                              : 'bg-slate-50 border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              tone === 'instant'
+                                ? 'bg-slate-500'
+                                : tone === 'delayed'
+                                ? 'bg-sky-600'
+                                : 'bg-emerald-600'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>{leadTimeHours}</span>
                         </span>
                       </td>
-                      <td className="px-2.5 py-2.5 text-slate-600 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 text-center text-slate-600 whitespace-nowrap">
                         {doc.department || 'Operation'}
                       </td>
-                      <td className="px-2.5 py-2.5 text-slate-600 whitespace-nowrap">
+                      <td className="px-2.5 py-2.5 text-center text-slate-600 whitespace-nowrap">
                         {locationName}
                       </td>
                       <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                         <span
-                          className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-medium ${
+                          className={`inline-block px-2.5 py-0.5 rounded-md border text-[11px] font-medium ${
                             isOpen
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : 'bg-rose-50 text-rose-700 border-rose-200'
@@ -1042,26 +839,15 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
                         </span>
                       </td>
                       <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewDoc(doc)}
-                            title={language === 'bn' ? 'প্রিভিউ / ইনভয়েস' : 'View Receipt Details'}
-                            className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          {isOpen && isDeveloper && (
-                            <button
-                              type="button"
-                              onClick={() => openGrnPage(doc)}
-                              title="Receive Goods (New GRN)"
-                              className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
-                            >
-                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                            </button>
-                          )}
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc(doc)}
+                          aria-label={`View receipt ${grNo !== '—' ? grNo : poNo}`}
+                          title={language === 'bn' ? 'প্রিভিউ / ইনভয়েস' : 'View Receipt Details'}
+                          className="inline-flex items-center justify-center w-8 h-7 rounded-md bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
                       </td>
                     </tr>
                   );

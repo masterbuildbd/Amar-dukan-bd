@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { Customer, Sale, Shop } from '../types';
 import { getSaleEncryptedCode } from './invoiceCrypto';
 import { formatBDDate, formatBDT } from './i18n';
+import { amountToInvoiceWords, getQrVerificationCopy } from './invoiceFormatting';
 
 export function exportRowsToExcel(
   rows: Record<string, string | number | boolean | null | undefined>[],
@@ -42,7 +43,7 @@ export function buildWhatsAppInvoiceUrl(
   totalAmount: number,
   paidAmount: number,
   dueAmount: number,
-  encryptedCode?: string
+  _encryptedCode?: string
 ): string {
   const cleaned = normalizeWhatsAppNumber(mobile);
   const lines = [
@@ -52,8 +53,7 @@ export function buildWhatsAppInvoiceUrl(
     `Total: ৳${totalAmount.toFixed(2)}`,
     `Paid: ৳${paidAmount.toFixed(2)}`,
     `Current Due: ৳${dueAmount.toFixed(2)}`,
-    ...(encryptedCode ? [`Verification Code: ${encryptedCode}`] : []),
-    `Invoice PDF (${invoiceNumber}.pdf) generated. Thank you for shopping with us.`,
+    `Invoice PDF (${invoiceNumber}.pdf) includes a scannable verification QR code. Thank you for your business.`,
   ];
   return `https://wa.me/${cleaned}?text=${encodeURIComponent(lines.join('\n'))}`;
 }
@@ -64,6 +64,7 @@ export interface InvoicePdfOptions {
   footer?: string;
   signatory?: string;
   showQr?: boolean;
+  template?: 'modern' | 'classic' | 'thermal';
 }
 
 async function loadImageSafe(src?: string): Promise<HTMLImageElement | null> {
@@ -122,16 +123,32 @@ export async function generateInvoicePdfBlob(
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Unable to initialize PDF canvas renderer');
 
+  const isClassic = options.template === 'classic';
+  const fontSans = `'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, sans-serif`;
+  const fontSerif = `'Playfair Display', 'Noto Sans Bengali', Georgia, serif`;
+  const fontMono = `'IBM Plex Mono', monospace`;
+
   // Background
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
 
-  // Top accent bar
-  ctx.fillStyle = '#047857';
-  ctx.fillRect(0, 0, width, 16);
-
-  const fontSans = `'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, sans-serif`;
-  const fontMono = `'IBM Plex Mono', monospace`;
+  if (isClassic) {
+    // Double-ruled formal classic stationery border
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(32, 32, width - 64, height - 64);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(42, 42, width - 84, height - 84);
+  } else {
+    // Modern top signature gradient bar
+    const grad = ctx.createLinearGradient(0, 0, width, 0);
+    grad.addColorStop(0, '#0f172a');
+    grad.addColorStop(0.65, '#1e293b');
+    grad.addColorStop(1, '#047857');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, 18);
+  }
 
   let y = 76;
 
@@ -146,16 +163,16 @@ export async function generateInvoicePdfBlob(
   }
 
   ctx.fillStyle = '#0f172a';
-  ctx.font = `700 34px ${fontSans}`;
+  ctx.font = `700 ${isClassic ? 36 : 34}px ${isClassic ? fontSerif : fontSans}`;
   ctx.fillText(shop.name, textStartX, y + 22);
 
-  ctx.fillStyle = '#475569';
-  ctx.font = `500 20px ${fontSans}`;
+  ctx.fillStyle = isClassic ? '#475569' : '#047857';
+  ctx.font = `${isClassic ? 'italic 500' : '500'} 19px ${isClassic ? fontSerif : fontSans}`;
   if (shop.invoiceHeader) {
     ctx.fillText(shop.invoiceHeader, textStartX, y + 52);
   }
   ctx.fillStyle = '#64748b';
-  ctx.font = `400 18px ${fontSans}`;
+  ctx.font = `400 17px ${fontSans}`;
   ctx.fillText(`${shop.address || ''} · ${shop.mobile || ''}`, textStartX, y + 80);
 
   // Invoice badge & number right-aligned
@@ -166,12 +183,14 @@ export async function generateInvoicePdfBlob(
     : lang === 'bn'
       ? 'বিক্রয় ইনভয়েস'
       : 'SALES INVOICE';
-  const titleText = (options.title || sale.customTitle || defaultTitle).toUpperCase();
+  const titleText = isClassic
+    ? options.title || sale.customTitle || defaultTitle
+    : (options.title || sale.customTitle || defaultTitle).toUpperCase();
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#047857';
-  ctx.font = `700 18px ${fontSans}`;
-  ctx.fillText(titleText, width - padding, y + 14);
+  ctx.fillStyle = isClassic ? '#0f172a' : '#047857';
+  ctx.font = `700 ${isClassic ? 28 : 17}px ${isClassic ? fontSerif : fontSans}`;
+  ctx.fillText(titleText, width - padding, y + 16);
 
   ctx.fillStyle = '#0f172a';
   ctx.font = `700 26px ${fontMono}`;
@@ -185,14 +204,28 @@ export async function generateInvoicePdfBlob(
   y += 126;
 
   // Divider
-  ctx.strokeStyle = '#e2e8f0';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(padding, y);
-  ctx.lineTo(width - padding, y);
-  ctx.stroke();
-
-  y += 28;
+  if (isClassic) {
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(padding, y);
+    ctx.lineTo(width - padding, y);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padding, y + 6);
+    ctx.lineTo(width - padding, y + 6);
+    ctx.stroke();
+    y += 32;
+  } else {
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(padding, y);
+    ctx.lineTo(width - padding, y);
+    ctx.stroke();
+    y += 28;
+  }
 
   // Customer & Billing Info Box
   const custBoxHeight = 148;
@@ -307,31 +340,54 @@ export async function generateInvoicePdfBlob(
 
   y += 38;
 
-  // Bottom Section: QR on Left, Totals on Right
+  // Bottom Section: Clean Scannable QR + Amount in Words on Left, Totals on Right
+  const qrCopy = getQrVerificationCopy(lang);
+  const words = amountToInvoiceWords(sale.totalAmount, lang);
+
   if (showQr) {
     try {
-      const qrDataUrl = await QRCode.toDataURL(encryptedCode, { width: 170, margin: 1 });
+      const qrDataUrl = await QRCode.toDataURL(encryptedCode, {
+        width: 300,
+        margin: 1,
+        color: { dark: '#0f172a', light: '#ffffff' },
+        errorCorrectionLevel: 'M',
+      });
       const qrImg = await loadImageSafe(qrDataUrl);
+      ctx.fillStyle = isClassic ? '#ffffff' : '#f8fafc';
+      ctx.strokeStyle = isClassic ? '#94a3b8' : '#e2e8f0';
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(padding, y, 470, 156);
+      ctx.strokeRect(padding, y, 470, 156);
+
       if (qrImg) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(padding + 16, y + 16, 124, 124);
         ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(padding, y, 168, 168);
-        ctx.drawImage(qrImg, padding + 6, y + 6, 156, 156);
+        ctx.strokeRect(padding + 16, y + 16, 124, 124);
+        ctx.drawImage(qrImg, padding + 22, y + 22, 112, 112);
       }
-      ctx.fillStyle = '#475569';
-      ctx.font = `600 13px ${fontSans}`;
-      ctx.fillText('ENCRYPTED QR VERIFICATION CODE:', padding, y + 190);
+
       ctx.fillStyle = '#0f172a';
-      ctx.font = `600 12px ${fontMono}`;
-      const qrShort = encryptedCode.length > 46 ? `${encryptedCode.slice(0, 46)}` : encryptedCode;
-      ctx.fillText(qrShort, padding, y + 210);
-      if (encryptedCode.length > 46) {
-        ctx.fillText(encryptedCode.slice(46), padding, y + 228);
-      }
+      ctx.font = `700 18px ${fontSans}`;
+      ctx.fillText(qrCopy.title, padding + 160, y + 66);
+      ctx.fillStyle = '#64748b';
+      ctx.font = `500 15px ${fontSans}`;
+      ctx.fillText(qrCopy.subtitle, padding + 160, y + 94);
     } catch {
       // Ignore QR draw error gracefully
     }
   }
+
+  const wordsY = showQr ? y + 196 : y + 12;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `600 14px ${fontSans}`;
+  ctx.fillText(lang === 'bn' ? 'কথায় মোট পরিমাণ' : 'AMOUNT IN WORDS', padding, wordsY);
+  ctx.fillStyle = '#1e293b';
+  ctx.font = `italic 500 17px ${isClassic ? fontSerif : fontSans}`;
+  const wordLines = wrapCanvasText(ctx, words, 480);
+  wordLines.slice(0, 2).forEach((line, idx) => {
+    ctx.fillText(line, padding, wordsY + 26 + idx * 24);
+  });
 
   // Totals Column
   const totalsX = width - padding - 390;
@@ -460,9 +516,9 @@ export async function shareInvoiceWithPdf(
   customer?: Customer,
   options: InvoicePdfOptions = {}
 ): Promise<'shared_file' | 'shared_text' | 'downloaded'> {
-  const { blob, fileName, encryptedCode } = await generateInvoicePdfBlob(sale, shop, customer, options);
+  const { blob, fileName } = await generateInvoicePdfBlob(sale, shop, customer, options);
   const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
-  const text = `${shop.name}\nInvoice: ${sale.invoiceNumber}\nCustomer: ${sale.customerName}\nTotal: ৳${sale.totalAmount.toFixed(2)}\nPaid: ৳${sale.paidAmount.toFixed(2)}\nDue: ৳${sale.currentDue.toFixed(2)}\nQR Code: ${encryptedCode}`;
+  const text = `${shop.name}\nInvoice: ${sale.invoiceNumber}\nCustomer: ${sale.customerName}\nTotal: ৳${sale.totalAmount.toFixed(2)}\nPaid: ৳${sale.paidAmount.toFixed(2)}\nDue: ৳${sale.currentDue.toFixed(2)}\nScan QR on the PDF to verify.`;
 
   if (typeof navigator !== 'undefined' && navigator.share) {
     try {
@@ -517,7 +573,7 @@ export async function sendWhatsAppWithAutoPdf(
     try {
       await navigator.share({
         title: `Invoice ${sale.invoiceNumber}`,
-        text: `${shop.name} - Invoice ${sale.invoiceNumber} (Total ৳${sale.totalAmount.toFixed(2)}, Due ৳${sale.currentDue.toFixed(2)})\nCode: ${encryptedCode}`,
+        text: `${shop.name} - Invoice ${sale.invoiceNumber} (Total ৳${sale.totalAmount.toFixed(2)}, Due ৳${sale.currentDue.toFixed(2)})`,
         files: [pdfFile],
       });
       return { fileName, encryptedCode, whatsappUrl };
