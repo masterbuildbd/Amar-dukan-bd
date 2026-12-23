@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeftRight,
+  ArrowDownToLine,
+  ArrowUpFromLine,
   BarChart3,
   Bell,
   Boxes,
@@ -103,9 +104,18 @@ export const ShopDashboard: React.FC = () => {
         perm: 'inventory.manage',
       },
       {
-        id: 'transfers',
-        label: t(language, 'transfers'),
-        icon: <ArrowLeftRight className="w-4 h-4 shrink-0" />,
+        id: 'transfer_out',
+        moduleKey: 'transfers',
+        label: t(language, 'transferOut'),
+        icon: <ArrowUpFromLine className="w-4 h-4 shrink-0" />,
+        group: language === 'bn' ? 'পণ্য ও গুদাম ব্যবস্থাপনা' : 'Catalog & Warehouse',
+        perm: 'inventory.manage',
+      },
+      {
+        id: 'transfer_in',
+        moduleKey: 'transfers',
+        label: t(language, 'transferIn'),
+        icon: <ArrowDownToLine className="w-4 h-4 shrink-0" />,
         group: language === 'bn' ? 'পণ্য ও গুদাম ব্যবস্থাপনা' : 'Catalog & Warehouse',
         perm: 'inventory.manage',
       },
@@ -281,7 +291,9 @@ export const ShopDashboard: React.FC = () => {
     : visibleNav;
 
   const canAccessActiveNav =
-    activeNav === 'notifications' || visibleNav.some((item) => item.id === activeNav);
+    activeNav === 'notifications' ||
+    (activeNav === 'transfers' && isShopModuleEnabled(shop, 'transfers')) ||
+    visibleNav.some((item) => item.id === activeNav);
   const effectiveNav = canAccessActiveNav ? activeNav : 'overview';
 
   const currentNavLabel =
@@ -289,7 +301,9 @@ export const ShopDashboard: React.FC = () => {
       ? language === 'bn'
         ? 'নোটিফিকেশন'
         : 'Notifications'
-      : visibleNav.find((n) => n.id === effectiveNav)?.label || t(language, 'overview');
+      : effectiveNav === 'transfers'
+        ? t(language, 'transfers')
+        : visibleNav.find((n) => n.id === effectiveNav)?.label || t(language, 'overview');
 
   const renderModule = () => {
     switch (effectiveNav) {
@@ -303,6 +317,10 @@ export const ShopDashboard: React.FC = () => {
         return <ProductsAndInventory key="products" initialSubTab="products" />;
       case 'inventory':
         return <InventoryHub key="inventory" onNavigate={setActiveNav} />;
+      case 'transfer_out':
+        return <LocationTransfersPanel key="transfer_out" scopedView="out" />;
+      case 'transfer_in':
+        return <LocationTransfersPanel key="transfer_in" scopedView="in" />;
       case 'transfers':
         return <LocationTransfersPanel key="transfers" />;
       case 'prn':
@@ -469,7 +487,7 @@ export const ShopDashboard: React.FC = () => {
                       </span>
                       <span className="truncate">{item.label}</span>
                     </span>
-                    {item.id === 'transfers' && pendingTransferCount > 0 && (
+                    {item.id === 'transfer_in' && pendingTransferCount > 0 && (
                       <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded-full bg-amber-100 text-amber-800 shrink-0">
                         {pendingTransferCount}
                       </span>

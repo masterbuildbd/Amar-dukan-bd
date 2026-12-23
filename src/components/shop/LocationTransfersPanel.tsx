@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowDownToLine,
   ArrowRight,
+  ArrowUpFromLine,
   CheckCircle2,
   Clock,
   Download,
@@ -34,6 +36,17 @@ import {
   getShopLocations,
   getStockAtLocation,
 } from '../../lib/locationStock';
+import {
+  canCancelTransferOutInScope,
+  canCreateTransferOutInScope,
+  canReceiveTransferInScope,
+  doesTransferMatchScope,
+  getAllowedTransferStatuses,
+  getTransferScopeCounts,
+  resolveTransferViewMode,
+  TransferPageScope,
+  TransferViewMode,
+} from '../../lib/locationTransferNavigation';
 import { hasPermission } from '../../lib/permissions';
 import { isProductAllowedInModule } from '../../lib/shopModules';
 import { convertToBaseQty, formatStockSummary, getEffectiveUnitConversions } from '../../lib/units';
@@ -46,7 +59,15 @@ interface DraftLine {
   qty: number;
 }
 
-export const LocationTransfersPanel: React.FC = () => {
+export interface LocationTransfersPanelProps {
+  scopedView?: 'out' | 'in';
+  initialViewMode?: TransferViewMode;
+}
+
+export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
+  scopedView,
+  initialViewMode,
+}) => {
   const { activeShopData, session, language, refreshActiveShop } = useApp();
 
   const shop = activeShopData?.shop;
@@ -59,7 +80,11 @@ export const LocationTransfersPanel: React.FC = () => {
 
   const locations = useMemo(() => getShopLocations(shop, products), [shop, products]);
 
-  const [viewMode, setViewMode] = useState<'out' | 'in' | 'stock'>('out');
+  const pageScope: TransferPageScope = scopedView || 'combined';
+  const [rawViewMode, setViewMode] = useState<TransferViewMode>(
+    resolveTransferViewMode(scopedView, initialViewMode)
+  );
+  const viewMode = resolveTransferViewMode(scopedView, rawViewMode);
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [showByItems, setShowByItems] = useState(false);
@@ -124,10 +149,20 @@ export const LocationTransfersPanel: React.FC = () => {
     [sortedTransfers, locationFilter]
   );
 
+  const scopeCounts = useMemo(
+    () => getTransferScopeCounts(locationTransfers),
+    [locationTransfers]
+  );
+
+  const allowedStatuses = useMemo(
+    () => getAllowedTransferStatuses(pageScope),
+    [pageScope]
+  );
+
   const filteredTransfers = useMemo(() => {
     const q = (appliedSearch || search).trim().toLowerCase();
     return sortedTransfers.filter((tr) => {
-      if (statusFilter !== 'all' && tr.status !== statusFilter) return false;
+      if (!doesTransferMatchScope(tr, pageScope, statusFilter)) return false;
       if (
         locationFilter !== 'all' &&
         tr.fromLocation !== locationFilter &&
@@ -154,7 +189,7 @@ export const LocationTransfersPanel: React.FC = () => {
         )
       );
     });
-  }, [sortedTransfers, statusFilter, locationFilter, fromDate, toDate, viewMode, appliedSearch, search]);
+  }, [sortedTransfers, pageScope, statusFilter, locationFilter, fromDate, toDate, viewMode, appliedSearch, search]);
 
   const metrics = useMemo(() => {
     const inTransit = locationTransfers.filter(
@@ -481,86 +516,260 @@ export const LocationTransfersPanel: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Clean View Switcher: All Transfer-Out | All Transfer-In | Live Stock & Manage */}
-      <div className="flex flex-wrap items-center justify-between gap-3 no-print">
-        <div className="erp-segmented">
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('out');
-              setShowByItems(false);
-            }}
-            className={`erp-segment-btn ${viewMode === 'out' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            {language === 'bn' ? 'সকল ট্রান্সফার-আউট' : 'All Transfer-Out'}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setViewMode('in');
-              setShowByItems(false);
-            }}
-            className={`erp-segment-btn ${viewMode === 'in' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            {language === 'bn' ? 'সকল ট্রান্সফার-ইন' : 'All Transfer-In'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('stock')}
-            className={`erp-segment-btn ${viewMode === 'stock' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            {language === 'bn' ? 'লোকেশন স্টক ও সেটআপ' : 'Live Stock & Locations'}
-          </button>
-        </div>
+      {/* View Switcher (combined mode only) or Dedicated Scoped Header */}
+      {scopedView ? (
+        <div className="erp-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                scopedView === 'out'
+                  ? 'bg-sky-50 text-sky-700 border-sky-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}
+            >
+              {scopedView === 'out' ? (
+                <ArrowUpFromLine className="w-5 h-5" />
+              ) : (
+                <ArrowDownToLine className="w-5 h-5" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-lg font-display font-bold text-slate-900 truncate">
+                {scopedView === 'out'
+                  ? language === 'bn'
+                    ? 'লোকেশন ট্রান্সফার আউট (প্রেরণ)'
+                    : 'Location Transfer Out'
+                  : language === 'bn'
+                    ? 'লোকেশন ট্রান্সফার ইন (গ্রহণ)'
+                    : 'Location Transfer In'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {scopedView === 'out'
+                  ? language === 'bn'
+                    ? 'এক লোকেশন থেকে অন্য লোকেশনে পণ্য পাঠান ও আউটগোয়িং চালান পরিচালনা করুন।'
+                    : 'Dispatch stock from source locations, print sender challans, and track outgoing transfers.'
+                  : language === 'bn'
+                    ? 'আগত ট্রান্সফার যাচাই করুন ও রিসিভ কনফার্ম করে গন্তব্য স্টকে যোগ করুন।'
+                    : 'Verify incoming dispatches, confirm received quantities, and post stock to destination locations.'}
+              </p>
+            </div>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canManageInventory && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canManageInventory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setShowAddLocation(true);
+                }}
+                className="erp-btn-secondary py-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{language === 'bn' ? 'নতুন লোকেশন' : 'Add Location'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                exportRowsToExcel(
+                  filteredTransfers.flatMap((tr) =>
+                    tr.items.map((item) => ({
+                      TransferNo: tr.transferNumber,
+                      DocumentNo: scopedView === 'out' ? tr.senderInvoiceNo : tr.receiverInvoiceNo,
+                      FromLocation: tr.fromLocation,
+                      ToLocation: tr.toLocation,
+                      Status: tr.status,
+                      ProductCode: item.productCode,
+                      ProductName: item.productNameEn,
+                      Unit: item.unit,
+                      SentQty: item.sentQty,
+                      ReceivedQty: item.receivedQty,
+                      SentBy: tr.sentBy,
+                      SentDate: tr.date,
+                      ReceivedBy: tr.receivedBy || 'Pending',
+                      ReceivedDate: tr.receivedDate || '',
+                    }))
+                  ),
+                  scopedView === 'out' ? 'LocationTransferOut' : 'LocationTransferIn',
+                  `${shop.shopCode}-transfer-${scopedView}-${todayISO()}`
+                )
+              }
+              className="erp-btn-secondary py-1.5"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Excel</span>
+            </button>
+            {canCreateTransferOutInScope(pageScope, canManageInventory) && (
+              <button
+                type="button"
+                onClick={openNewTransferModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#059669] hover:bg-[#047857] text-white transition-colors whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{language === 'bn' ? 'নতুন ট্রান্সফার আউট' : 'New Transfer Out'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3 no-print">
+          <div className="erp-segmented">
             <button
               type="button"
               onClick={() => {
-                setErrorMsg('');
-                setShowAddLocation(true);
+                setViewMode('out');
+                setShowByItems(false);
               }}
+              className={`erp-segment-btn ${viewMode === 'out' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              {language === 'bn' ? 'সকল ট্রান্সফার-আউট' : 'All Transfer-Out'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('in');
+                setShowByItems(false);
+              }}
+              className={`erp-segment-btn ${viewMode === 'in' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              {language === 'bn' ? 'সকল ট্রান্সফার-ইন' : 'All Transfer-In'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('stock')}
+              className={`erp-segment-btn ${viewMode === 'stock' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              {language === 'bn' ? 'লোকেশন স্টক ও সেটআপ' : 'Live Stock & Locations'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {canManageInventory && (
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg('');
+                  setShowAddLocation(true);
+                }}
+                className="erp-btn-secondary py-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{language === 'bn' ? 'নতুন লোকেশন' : 'Add Location'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                exportRowsToExcel(
+                  sortedTransfers.flatMap((tr) =>
+                    tr.items.map((item) => ({
+                      TransferNo: tr.transferNumber,
+                      SenderInvoice: tr.senderInvoiceNo,
+                      ReceiverInvoice: tr.receiverInvoiceNo,
+                      FromLocation: tr.fromLocation,
+                      ToLocation: tr.toLocation,
+                      Status: tr.status,
+                      ProductCode: item.productCode,
+                      ProductName: item.productNameEn,
+                      Unit: item.unit,
+                      SentQty: item.sentQty,
+                      ReceivedQty: item.receivedQty,
+                      SentBy: tr.sentBy,
+                      SentDate: tr.date,
+                      ReceivedBy: tr.receivedBy || 'Pending',
+                      ReceivedDate: tr.receivedDate || '',
+                    }))
+                  ),
+                  'LocationTransfers',
+                  `${shop.shopCode}-transfers-${todayISO()}`
+                )
+              }
               className="erp-btn-secondary py-1.5"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{language === 'bn' ? 'নতুন লোকেশন' : 'Add Location'}</span>
+              <Download className="w-3.5 h-3.5" />
+              <span>Excel</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              exportRowsToExcel(
-                sortedTransfers.flatMap((tr) =>
-                  tr.items.map((item) => ({
-                    TransferNo: tr.transferNumber,
-                    SenderInvoice: tr.senderInvoiceNo,
-                    ReceiverInvoice: tr.receiverInvoiceNo,
-                    FromLocation: tr.fromLocation,
-                    ToLocation: tr.toLocation,
-                    Status: tr.status,
-                    ProductCode: item.productCode,
-                    ProductName: item.productNameEn,
-                    Unit: item.unit,
-                    SentQty: item.sentQty,
-                    ReceivedQty: item.receivedQty,
-                    SentBy: tr.sentBy,
-                    SentDate: tr.date,
-                    ReceivedBy: tr.receivedBy || 'Pending',
-                    ReceivedDate: tr.receivedDate || '',
-                  }))
-                ),
-                'LocationTransfers',
-                `${shop.shopCode}-transfers-${todayISO()}`
-              )
-            }
-            className="erp-btn-secondary py-1.5"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Excel</span>
-          </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Scoped 3-Card Summary Strip */}
+      {scopedView === 'out' && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 no-print">
+          <div className="erp-card p-4">
+            <div className="text-xs font-medium text-slate-500">
+              {language === 'bn' ? 'মোট ট্রান্সফার আউট' : 'Total Dispatched'}
+            </div>
+            <div className="text-2xl font-display font-bold font-mono-num text-slate-900 mt-1">
+              {scopeCounts.totalOut}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+              {formatBDT(scopeCounts.totalOutValue, language)} dispatched value
+            </div>
+          </div>
+          <div className="erp-card p-4">
+            <div className="text-xs font-medium text-slate-500">
+              {language === 'bn' ? 'পথে (অপেক্ষমাণ)' : 'In Transit (Awaiting Receive)'}
+            </div>
+            <div className="text-2xl font-display font-bold font-mono-num text-amber-700 mt-1">
+              {scopeCounts.inTransitOut + scopeCounts.partialIn}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+              {scopeCounts.cancelledOut} {language === 'bn' ? 'বাতিল' : 'cancelled'}
+            </div>
+          </div>
+          <div className="erp-card p-4">
+            <div className="text-xs font-medium text-slate-500">
+              {language === 'bn' ? 'গন্তব্যে গৃহীত' : 'Received at Destination'}
+            </div>
+            <div className="text-2xl font-display font-bold font-mono-num text-emerald-700 mt-1">
+              {scopeCounts.receivedIn}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+              {formatBDT(scopeCounts.receivedInValue, language)} delivered
+            </div>
+          </div>
+        </div>
+      )}
+
+      {scopedView === 'in' && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 no-print">
+          <div className="erp-card p-4">
+            <div className="text-xs font-medium text-slate-500">
+              {language === 'bn' ? 'রিসিভ অপেক্ষমাণ' : 'Pending Receive'}
+            </div>
+            <div className="text-2xl font-display font-bold font-mono-num text-amber-700 mt-1">
+              {scopeCounts.pendingIn}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+              {formatBDT(scopeCounts.pendingInValue, language)} awaiting confirmation
+            </div>
+          </div>
+          <div className="erp-card p-4">
+            <div className="text-xs font-medium text-slate-500">
+              {language === 'bn' ? 'আংশিক রিসিভড' : 'Partially Received'}
+            </div>
+            <div className="text-2xl font-display font-bold font-mono-num text-sky-700 mt-1">
+              {scopeCounts.partialIn}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5">
+              {language === 'bn' ? 'অবশিষ্ট পণ্য অপেক্ষমাণ' : 'Remaining qty pending'}
+            </div>
+          </div>
+          <div className="erp-card p-4">
+            <div className="text-xs font-medium text-slate-500">
+              {language === 'bn' ? 'সম্পূর্ণ রিসিভড' : 'Completed Receipts'}
+            </div>
+            <div className="text-2xl font-display font-bold font-mono-num text-emerald-700 mt-1">
+              {scopeCounts.receivedIn}
+            </div>
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-num">
+              {formatBDT(scopeCounts.receivedInValue, language)} received in full
+            </div>
+          </div>
+        </div>
+      )}
 
       {notice && (
         <div className="px-4 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-900 flex items-center justify-between gap-2 no-print">
@@ -585,18 +794,20 @@ export const LocationTransfersPanel: React.FC = () => {
       {(viewMode === 'out' || viewMode === 'in') && (
         <div className="space-y-4 no-print">
           <div className="erp-card p-5 space-y-4">
-            <h2 className="text-xl font-display font-bold text-slate-900">
-              {viewMode === 'out'
-                ? language === 'bn'
-                  ? 'সকল ট্রান্সফার-আউট'
-                  : 'All Transfer-Out'
-                : language === 'bn'
-                  ? 'সকল ট্রান্সফার-ইন'
-                  : 'All Transfer-In'}
-            </h2>
+            {!scopedView && (
+              <h2 className="text-xl font-display font-bold text-slate-900">
+                {viewMode === 'out'
+                  ? language === 'bn'
+                    ? 'সকল ট্রান্সফার-আউট'
+                    : 'All Transfer-Out'
+                  : language === 'bn'
+                    ? 'সকল ট্রান্সফার-ইন'
+                    : 'All Transfer-In'}
+              </h2>
+            )}
 
             <div className="flex flex-wrap items-end gap-3">
-              <div className="flex-1 min-w-[220px] max-w-sm">
+              <div className="flex-1 min-w-[200px] max-w-sm">
                 <label className="sr-only">Search</label>
                 <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 focus-within:border-[#133463]">
                   <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -614,6 +825,49 @@ export const LocationTransfersPanel: React.FC = () => {
                     className="w-full text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Location
+                </label>
+                <select
+                  value={locationFilter}
+                  onChange={(e) => setLocationFilter(e.target.value)}
+                  className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#133463] focus:bg-white"
+                >
+                  <option value="all">{language === 'bn' ? 'সব লোকেশন' : 'All Locations'}</option>
+                  {locations.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {loc}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Status
+                </label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as 'all' | LocationTransferStatus)}
+                  className="px-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 text-slate-800 focus:outline-none focus:border-[#133463] focus:bg-white"
+                >
+                  {allowedStatuses.map((st) => (
+                    <option key={st} value={st}>
+                      {st === 'all'
+                        ? language === 'bn' ? 'সব স্ট্যাটাস' : 'All Status'
+                        : st === 'in_transit'
+                          ? language === 'bn' ? 'পথে / অপেক্ষমাণ' : 'In Transit'
+                          : st === 'partially_received'
+                            ? language === 'bn' ? 'আংশিক রিসিভড' : 'Partial'
+                            : st === 'received'
+                              ? language === 'bn' ? 'রিসিভড' : 'Received'
+                              : language === 'bn' ? 'বাতিল' : 'Cancelled'}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
@@ -649,7 +903,7 @@ export const LocationTransfersPanel: React.FC = () => {
                 <span>Search</span>
               </button>
 
-              {canManageInventory && (
+              {!scopedView && canCreateTransferOutInScope(pageScope, canManageInventory) && (
                 <button
                   type="button"
                   onClick={openNewTransferModal}
@@ -671,7 +925,7 @@ export const LocationTransfersPanel: React.FC = () => {
                   ? 'Report: Show Summary List'
                   : 'Report: Show All By Items'}
               </button>
-              {(search || appliedSearch || fromDate || toDate) && (
+              {(search || appliedSearch || fromDate || toDate || locationFilter !== 'all' || statusFilter !== 'all') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -679,6 +933,8 @@ export const LocationTransfersPanel: React.FC = () => {
                     setAppliedSearch('');
                     setFromDate('');
                     setToDate('');
+                    setLocationFilter('all');
+                    setStatusFilter('all');
                   }}
                   className="text-xs text-slate-500 hover:text-slate-900 hover:underline"
                 >
@@ -761,11 +1017,9 @@ export const LocationTransfersPanel: React.FC = () => {
                       <th className="px-4 py-3 font-semibold whitespace-nowrap">From</th>
                       <th className="px-4 py-3 font-semibold whitespace-nowrap">To</th>
                       <th className="px-4 py-3 font-semibold whitespace-nowrap">Date</th>
-                      {viewMode === 'out' && (
-                        <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
-                          Status
-                        </th>
-                      )}
+                      <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
+                        Status
+                      </th>
                       <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
                         Actions
                       </th>
@@ -775,7 +1029,7 @@ export const LocationTransfersPanel: React.FC = () => {
                     {filteredTransfers.length === 0 ? (
                       <tr>
                         <td
-                          colSpan={viewMode === 'out' ? 8 : 7}
+                          colSpan={8}
                           className="px-4 py-12 text-center text-slate-500"
                         >
                           {viewMode === 'out'
@@ -794,9 +1048,16 @@ export const LocationTransfersPanel: React.FC = () => {
                           viewMode,
                           idx
                         );
-                        const canReceive =
-                          canManageInventory &&
-                          (tr.status === 'in_transit' || tr.status === 'partially_received');
+                        const canReceive = canReceiveTransferInScope(
+                          pageScope,
+                          canManageInventory,
+                          tr.status
+                        );
+                        const canCancel = canCancelTransferOutInScope(
+                          pageScope,
+                          canManageInventory,
+                          tr.status
+                        );
                         return (
                           <tr key={tr.id} className="hover:bg-slate-50/70 transition-colors">
                             <td className="px-4 py-3 font-mono-num text-slate-500">{idx + 1}</td>
@@ -817,21 +1078,19 @@ export const LocationTransfersPanel: React.FC = () => {
                                 viewMode === 'in' ? tr.receivedDate || tr.date : tr.date
                               )}
                             </td>
-                            {viewMode === 'out' && (
-                              <td className="px-4 py-3 text-center whitespace-nowrap">
-                                <span
-                                  className={`text-xs font-medium ${
-                                    tr.status === 'received'
-                                      ? 'text-slate-900 font-semibold'
-                                      : tr.status === 'cancelled'
-                                        ? 'text-rose-700'
-                                        : 'text-amber-700'
-                                  }`}
-                                >
-                                  {renderTransferDirectionStatus(tr.status)}
-                                </span>
-                              </td>
-                            )}
+                            <td className="px-4 py-3 text-center whitespace-nowrap">
+                              <span
+                                className={`text-xs font-medium ${
+                                  tr.status === 'received'
+                                    ? 'text-emerald-700 font-semibold'
+                                    : tr.status === 'cancelled'
+                                      ? 'text-rose-700'
+                                      : 'text-amber-700 font-semibold'
+                                }`}
+                              >
+                                {renderTransferDirectionStatus(tr.status)}
+                              </span>
+                            </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
                               <div className="inline-flex items-center gap-1.5">
                                 <button
@@ -856,10 +1115,41 @@ export const LocationTransfersPanel: React.FC = () => {
                                     type="button"
                                     onClick={() => openReceiveModal(tr)}
                                     title="Confirm Receive"
-                                    className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                                    className="inline-flex items-center gap-1 px-2.5 h-7 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition-colors"
                                   >
                                     <CheckCircle2 className="w-3.5 h-3.5" />
+                                    <span>{language === 'bn' ? 'রিসিভ' : 'Receive'}</span>
                                   </button>
+                                )}
+                                {viewMode === 'out' && canCancel && (
+                                  confirmCancelId === tr.id ? (
+                                    <div className="inline-flex items-center gap-1 bg-rose-50 border border-rose-200 rounded-md px-1.5 py-0.5">
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() => handleCancelTransfer(tr.id)}
+                                        className="px-1.5 py-0.5 text-[10px] font-semibold bg-rose-600 text-white rounded hover:bg-rose-700"
+                                      >
+                                        Yes
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmCancelId(null)}
+                                        className="px-1.5 py-0.5 text-[10px] bg-white border border-slate-200 rounded"
+                                      >
+                                        No
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmCancelId(tr.id)}
+                                      title="Cancel & return stock"
+                                      className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-rose-50 border border-rose-200 text-rose-700 hover:bg-rose-600 hover:text-white transition-colors"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5" />
+                                    </button>
+                                  )
                                 )}
                               </div>
                             </td>
