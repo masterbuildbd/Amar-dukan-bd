@@ -1651,10 +1651,12 @@ export async function localSeedIsolatedDemoShopData(
     {
       id: 'pur_1',
       shopId,
-      referenceNo: `${shopCode}-PO-0001`,
+      referenceNo: 'GRN 000001',
+      linkedPoRef: 'PO-000001',
       type: 'GRN',
       supplierId: 'sup_1',
       supplierName: 'Padma Agro Traders',
+      department: 'Operation',
       items: [
         {
           productId: 'cat_mudi_dokan_md-101',

@@ -223,106 +223,164 @@ export const DeveloperPurchaseRequests: React.FC<{
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-display font-bold text-slate-900">
-            {activeMode === 'po'
-              ? language === 'bn'
-                ? 'পারচেজ অর্ডার (PO Actions ও Putaway) — Developer'
-                : 'Purchase Orders (PO Actions & Putaway) — Developer'
-              : activeMode === 'grn'
+    <div className="space-y-3">
+      {activeMode === 'grn' ? (
+        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2">
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="erp-segmented">
+              <button
+                type="button"
+                onClick={() => setActiveMode('prn')}
+                className="erp-segment-btn erp-segment-idle whitespace-nowrap"
+              >
+                PRN Approval ({counts.requisition})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMode('po')}
+                className="erp-segment-btn erp-segment-idle whitespace-nowrap"
+              >
+                PO Actions ({counts.openPos})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMode('grn')}
+                className="erp-segment-btn erp-segment-active whitespace-nowrap"
+              >
+                GRN Actions
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 min-w-0">
+            <label className="text-[11px] font-semibold text-slate-600 shrink-0">
+              {language === 'bn' ? 'শপ:' : 'Shop:'}
+            </label>
+            <select
+              value={selectedShopId}
+              onChange={(e) => setSelectedShopId(e.target.value)}
+              className="erp-select text-xs py-1 w-auto max-w-[330px] truncate"
+            >
+              {shops.map((s) => {
+                const snap = shopSnapshots[s.id];
+                const openPo = snap
+                  ? snap.purchases.filter(
+                      (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
+                    ).length
+                  : 0;
+                return (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.shopCode}){openPo > 0 ? ` · ${openPo} Open PO` : ''}
+                  </option>
+                );
+              })}
+            </select>
+            <button
+              type="button"
+              onClick={loadAllRequests}
+              disabled={loading}
+              className="erp-btn-secondary py-1 px-2.5 shrink-0 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{language === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-display font-bold text-slate-900">
+              {activeMode === 'po'
                 ? language === 'bn'
-                  ? 'গুডস রিসিপ্ট (GRN) Actions — Developer'
-                  : 'Goods Receipts (GRN Actions) — Developer'
+                  ? 'পারচেজ অর্ডার (PO Actions ও Putaway) — Developer'
+                  : 'Purchase Orders (PO Actions & Putaway) — Developer'
                 : language === 'bn'
                   ? 'পারচেজ রিকোয়েস্ট (PRN) অনুমোদন'
                   : 'Purchase Requests (PRN Approval)'}
-          </h2>
-          <p className="text-xs text-slate-500">
-            {activeMode === 'po'
-              ? language === 'bn'
-                ? 'শপ ওনার শুধু PO ও অ্যাকশনের Status দেখবেন। এখান থেকে নতুন PO তৈরি, PRN থেকে PO, Putaway, Receive GR ও Cancel করুন।'
-                : 'Shop Owners can only view PO action status. Create POs, convert PRNs, stage Putaway, Receive GR, or Cancel POs here.'
-              : activeMode === 'grn'
+            </h2>
+            <p className="text-xs text-slate-500">
+              {activeMode === 'po'
                 ? language === 'bn'
-                  ? 'শপ ওনার শুধু Status দেখবেন। সবুজ চেক বাটনে ক্লিক করে সব GRN গ্রহণ ও PO তৈরি করুন।'
-                  : 'Shop Owners can only view Status. Execute all GRN receiving actions and auto-PO generation here.'
+                  ? 'শপ ওনার শুধু PO ও অ্যাকশনের Status দেখবেন। এখান থেকে নতুন PO তৈরি, PRN থেকে PO, Putaway, Receive GR ও Cancel করুন।'
+                  : 'Shop Owners can only view PO action status. Create POs, convert PRNs, stage Putaway, Receive GR, or Cancel POs here.'
                 : language === 'bn'
                   ? 'শপ থেকে আসা অর্ডার রিকোয়েস্ট যাচাই করে সাপ্লায়ার নির্ধারণ ও অনুমোদন করুন।'
                   : 'Review shop purchase requests, assign the supplier, and approve them into the PO/GRN queue.'}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="erp-segmented">
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="erp-segmented">
+              <button
+                type="button"
+                onClick={() => setActiveMode('prn')}
+                className={`erp-segment-btn ${activeMode === 'prn' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+              >
+                PRN Approval ({counts.requisition})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMode('po')}
+                className={`erp-segment-btn ${activeMode === 'po' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+              >
+                PO Actions ({counts.openPos})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveMode('grn')}
+                className="erp-segment-btn erp-segment-idle"
+              >
+                GRN Actions
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => setActiveMode('prn')}
-              className={`erp-segment-btn ${activeMode === 'prn' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+              onClick={loadAllRequests}
+              disabled={loading}
+              className="erp-btn-secondary"
             >
-              PRN Approval ({counts.requisition})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveMode('po')}
-              className={`erp-segment-btn ${activeMode === 'po' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-            >
-              PO Actions ({counts.openPos})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveMode('grn')}
-              className={`erp-segment-btn ${activeMode === 'grn' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-            >
-              GRN Actions
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{language === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={loadAllRequests}
-            disabled={loading}
-            className="erp-btn-secondary"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{language === 'bn' ? 'রিফ্রেশ' : 'Refresh'}</span>
-          </button>
         </div>
-      </div>
+      )}
 
       {activeMode === 'po' || activeMode === 'grn' ? (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="text-xs font-semibold text-slate-700">
-                {language === 'bn' ? 'শপ নির্বাচন করুন:' : 'Select Shop:'}
-              </label>
-              <select
-                value={selectedShopId}
-                onChange={(e) => setSelectedShopId(e.target.value)}
-                className="erp-select text-xs max-w-sm"
-              >
-                {shops.map((s) => {
-                  const snap = shopSnapshots[s.id];
-                  const openPo = snap
-                    ? snap.purchases.filter(
-                        (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
-                      ).length
-                    : 0;
-                  return (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.shopCode}){openPo > 0 ? ` · ${openPo} Open PO` : ''}
-                    </option>
-                  );
-                })}
-              </select>
+        <div className="space-y-3">
+          {activeMode === 'po' && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="text-xs font-semibold text-slate-700">
+                  {language === 'bn' ? 'শপ নির্বাচন করুন:' : 'Select Shop:'}
+                </label>
+                <select
+                  value={selectedShopId}
+                  onChange={(e) => setSelectedShopId(e.target.value)}
+                  className="erp-select text-xs max-w-sm"
+                >
+                  {shops.map((s) => {
+                    const snap = shopSnapshots[s.id];
+                    const openPo = snap
+                      ? snap.purchases.filter(
+                          (p) => p.type === 'PO' && (p.status === 'ordered' || p.status === 'partially_received')
+                        ).length
+                      : 0;
+                    return (
+                      <option key={s.id} value={s.id}>
+                        {s.name} ({s.shopCode}){openPo > 0 ? ` · ${openPo} Open PO` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+              {counts.pendingPutaway > 0 && (
+                <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
+                  {counts.pendingPutaway} Pending Putaway across shops
+                </span>
+              )}
             </div>
-            {counts.pendingPutaway > 0 && activeMode === 'po' && (
-              <span className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-amber-50 border border-amber-200 text-amber-800">
-                {counts.pendingPutaway} Pending Putaway across shops
-              </span>
-            )}
-          </div>
-          {loading ? (
+          )}
+          {loading && (!selectedShopId || !shopSnapshots[selectedShopId]) ? (
             <div className="erp-card p-10 text-center text-xs text-slate-500">
               {activeMode === 'po' ? 'Loading shop PO & procurement workspace...' : 'Loading shop GRN queue...'}
             </div>

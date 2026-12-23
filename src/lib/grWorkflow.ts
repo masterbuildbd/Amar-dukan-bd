@@ -41,7 +41,12 @@ export function isEligibleSourceDocForGr(doc: Pick<Purchase, 'type' | 'status' |
 export function getEligibleSourceDocsForGr(purchases: Purchase[]): Purchase[] {
   return [...purchases]
     .filter((doc) => isEligibleSourceDocForGr(doc))
-    .sort((a, b) => (b.date || b.createdAt).localeCompare(a.date || a.createdAt) || b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => {
+      const aIsPo = a.type === 'PO' ? 0 : 1;
+      const bIsPo = b.type === 'PO' ? 0 : 1;
+      if (aIsPo !== bIsPo) return aIsPo - bIsPo;
+      return (b.date || b.createdAt).localeCompare(a.date || a.createdAt) || b.createdAt.localeCompare(a.createdAt);
+    });
 }
 
 export function formatPoDisplayNo(refNo: string | undefined, variant: 'picker' | 'info' = 'picker'): string {
@@ -58,11 +63,33 @@ export function formatPoDisplayNo(refNo: string | undefined, variant: 'picker' |
   return cleaned;
 }
 
-export function formatGrDisplayNo(refNo: string | undefined): string {
+export function formatPoTableNo(refNo: string | undefined): string {
   const cleaned = (refNo || '').trim();
   if (!cleaned) return '—';
-  if (cleaned.toUpperCase().startsWith('GRN ')) return cleaned;
+  const match = cleaned.match(/^PO[-\s]+(\d+)$/i);
+  if (match) return match[1];
   return cleaned;
+}
+
+export function splitGrNoParts(refNo: string | undefined): { prefix: string; number: string } | null {
+  const cleaned = (refNo || '').trim();
+  if (!cleaned || cleaned === '—') return null;
+  const grnMatch = cleaned.match(/^GRN[-\s]+(\S+)$/i);
+  if (grnMatch) {
+    return { prefix: 'GRN', number: grnMatch[1] };
+  }
+  // Legacy demo fallback where a GRN record had a PO-style code
+  const legacyDigits = cleaned.match(/(\d{4,})$/);
+  if (legacyDigits && /-PO-/i.test(cleaned)) {
+    return { prefix: 'GRN', number: legacyDigits[1].padStart(6, '0') };
+  }
+  return { prefix: '', number: cleaned };
+}
+
+export function formatGrDisplayNo(refNo: string | undefined): string {
+  const parts = splitGrNoParts(refNo);
+  if (!parts) return '—';
+  return parts.prefix ? `${parts.prefix} ${parts.number}` : parts.number;
 }
 
 export function formatSupplierCode(supplierId: string | undefined, fallbackIndex = 1): string {

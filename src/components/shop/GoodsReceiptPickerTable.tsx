@@ -39,31 +39,24 @@ export const GoodsReceiptPickerTable: React.FC<GoodsReceiptPickerTableProps> = (
   }, [eligibleDocs, search, defaultWarehouse]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors whitespace-nowrap"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{language === 'bn' ? 'GRN তালিকায় ফিরুন' : 'Back to GRN'}</span>
           </button>
-          <div>
-            <h1 className="text-lg font-display font-bold text-slate-900 leading-tight">
-              {language === 'bn' ? 'নতুন GR এর জন্য নিশ্চিত PO নির্বাচন করুন' : 'Select Confirmed PO for New GR'}
-            </h1>
-            <p className="text-[11px] text-slate-500">
-              {language === 'bn'
-                ? 'যেকোনো নিশ্চিত PO-এর ডানদিকের চেক বাটনে ক্লিক করে Goods Receipt Note খুলুন।'
-                : 'Click the green check action on any confirmed order to open its Goods Receipt Note.'}
-            </p>
-          </div>
+          <h1 className="text-lg font-display font-bold text-slate-900">
+            {language === 'bn' ? 'নিশ্চিত PO তালিকা' : 'Confirmed Purchase Orders'}
+          </h1>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-md px-2.5 py-1.5 focus-within:border-[#214B33]">
+          <div className="flex items-center gap-2 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 focus-within:border-[#1F4A32]">
             <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <input
               type="text"
@@ -75,36 +68,31 @@ export const GoodsReceiptPickerTable: React.FC<GoodsReceiptPickerTableProps> = (
             />
           </div>
           <span className="text-xs font-mono-num font-semibold text-slate-600 whitespace-nowrap">
-            {filtered.length} {language === 'bn' ? 'টি অর্ডার' : 'orders'}
+            {filtered.length}
           </span>
         </div>
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      {/* Exact full-width bordered table matching reference Screenshot 2 */}
+      <div className="bg-white border border-slate-300 rounded-md overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs border-collapse">
-            <thead className="bg-slate-50/90 border-b border-slate-200 text-slate-700">
+            <thead className="bg-[#F4F5F7] border-b border-slate-300 text-slate-800">
               <tr>
-                <th className="px-3.5 py-3 font-semibold text-center w-12 border-r border-slate-200/70">#</th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap border-r border-slate-200/70">
-                  PO No
-                </th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap border-r border-slate-200/70">
-                  PO Date
-                </th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap border-r border-slate-200/70">
+                <th className="px-4 py-3 font-semibold text-center w-12">#</th>
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">PO No</th>
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">PO Date</th>
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
                   Department Name
                 </th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap border-r border-slate-200/70">
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
                   Location Name
                 </th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap border-r border-slate-200/70">
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">
                   Supplier Name
                 </th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap border-r border-slate-200/70">
-                  Status
-                </th>
-                <th className="px-3.5 py-3 font-semibold text-center whitespace-nowrap w-24">
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap">Status</th>
+                <th className="px-4 py-3 font-semibold text-center whitespace-nowrap w-24">
                   Actions
                 </th>
               </tr>
@@ -124,7 +112,7 @@ export const GoodsReceiptPickerTable: React.FC<GoodsReceiptPickerTableProps> = (
                           type="button"
                           onClick={onLoadDemo}
                           disabled={demoBusy}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-[#214B33] hover:bg-[#173624] text-white transition-colors"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-[#1F4A32] hover:bg-[#173624] text-white transition-colors"
                         >
                           <Database className="w-3.5 h-3.5" />
                           <span>{demoBusy ? 'Loading Demo POs...' : 'Load Demo Confirmed POs'}</span>
@@ -141,47 +129,48 @@ export const GoodsReceiptPickerTable: React.FC<GoodsReceiptPickerTableProps> = (
                   return (
                     <tr
                       key={doc.id}
-                      className="hover:bg-slate-50/80 transition-colors"
+                      className="odd:bg-white even:bg-[#F7F8FA] hover:bg-emerald-50/40 transition-colors"
                     >
-                      <td className="px-3.5 py-2.5 text-center font-mono-num text-slate-600 border-r border-slate-200/60">
+                      <td className="px-4 py-3 text-center font-mono-num text-slate-700">
                         {idx + 1}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center font-mono-num font-semibold text-slate-900 whitespace-nowrap border-r border-slate-200/60">
+                      <td className="px-4 py-3 text-center font-mono-num font-semibold text-slate-900 whitespace-nowrap">
                         {poNo}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center font-mono-num text-slate-700 whitespace-nowrap border-r border-slate-200/60">
+                      <td className="px-4 py-3 text-center font-mono-num text-slate-800 whitespace-nowrap">
                         {formatDDMMYYYY(doc.date)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center text-slate-700 whitespace-nowrap border-r border-slate-200/60">
+                      <td className="px-4 py-3 text-center text-slate-800 whitespace-nowrap">
                         {doc.department || 'Operation'}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center text-slate-700 whitespace-nowrap border-r border-slate-200/60">
+                      <td className="px-4 py-3 text-center text-slate-800 whitespace-nowrap">
                         {doc.warehouseTo || defaultWarehouse}
                       </td>
-                      <td
-                        className="px-3.5 py-2.5 text-center font-medium text-slate-800 max-w-[260px] truncate border-r border-slate-200/60"
-                        title={doc.supplierName || 'Assigned Supplier'}
-                      >
+                      <td className="px-4 py-3 text-center font-medium text-slate-900">
                         {doc.supplierName || 'Assigned Supplier'}
                       </td>
-                      <td className="px-3.5 py-2.5 text-center whitespace-nowrap border-r border-slate-200/60">
+                      <td className="px-4 py-3 text-center whitespace-nowrap">
                         <span
                           className={`text-xs font-medium ${
-                            isPartial ? 'text-amber-700' : 'text-slate-700'
+                            isPartial ? 'text-amber-700' : 'text-slate-800'
                           }`}
                         >
                           {statusLabel}
                         </span>
                       </td>
-                      <td className="px-3.5 py-2 text-center whitespace-nowrap">
+                      <td className="px-4 py-2 text-center whitespace-nowrap">
                         <button
                           type="button"
                           onClick={() => onSelectDoc(doc)}
                           aria-label={`Select ${poNo} for New Goods Receipt Note`}
-                          title={language === 'bn' ? 'Goods Receipt Note খুলুন' : 'Create Goods Receipt Note'}
-                          className="inline-flex items-center justify-center w-8 h-8 rounded-md bg-[#214B33] hover:bg-[#173624] active:scale-95 text-white transition-all shadow-xs"
+                          title={
+                            language === 'bn'
+                              ? 'Goods Receipt Note খুলুন'
+                              : 'Create Goods Receipt Note'
+                          }
+                          className="inline-flex items-center justify-center w-9 h-9 rounded-md bg-[#1F4A32] hover:bg-[#173624] active:scale-95 text-white transition-all shadow-xs"
                         >
-                          <CheckCircle2 className="w-4 h-4 stroke-[2.2]" />
+                          <CheckCircle2 className="w-[18px] h-[18px] stroke-[2.2]" />
                         </button>
                       </td>
                     </tr>

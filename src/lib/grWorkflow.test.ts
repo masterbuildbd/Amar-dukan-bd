@@ -4,12 +4,14 @@ import { Purchase, Product } from '../types';
 import {
   buildGrnLineDrafts,
   formatPoDisplayNo,
+  formatPoTableNo,
   formatSupplierCode,
   getDeliveryHoursTone,
   getEligibleSourceDocsForGr,
   getGrSourceStatusLabel,
   getItemRemainingQty,
   isGrnDashboardRowOpen,
+  splitGrNoParts,
   validateGrnLines,
 } from './grWorkflow';
 
@@ -102,15 +104,20 @@ test('getEligibleSourceDocsForGr keeps only open POs and approved PRNs with rema
   const result = getEligibleSourceDocsForGr([openPo, partialPo, closedPo, zeroRemPo, approvedPrn, pendingPrn]);
   assert.deepEqual(
     result.map((d) => d.id),
-    ['pr-1', 'po-1', 'po-2']
+    ['po-1', 'po-2', 'pr-1']
   );
   assert.equal(getItemRemainingQty(partialPo.items[0]), 500);
 });
 
-test('formatPoDisplayNo and formatSupplierCode match screenshot format', () => {
+test('formatPoDisplayNo, formatPoTableNo, splitGrNoParts, and formatSupplierCode match screenshot format', () => {
   assert.equal(formatPoDisplayNo('PO-023545', 'picker'), 'PO-023545');
   assert.equal(formatPoDisplayNo('PO-023545', 'info'), 'PON 023545');
   assert.equal(formatPoDisplayNo('PO 023545', 'info'), 'PON 023545');
+  assert.equal(formatPoTableNo('PO-023437'), '023437');
+  assert.equal(formatPoTableNo('PRN-00911'), 'PRN-00911');
+  assert.deepEqual(splitGrNoParts('GRN 019591'), { prefix: 'GRN', number: '019591' });
+  assert.deepEqual(splitGrNoParts('GRN-01001'), { prefix: 'GRN', number: '01001' });
+  assert.deepEqual(splitGrNoParts('DEMO001-PO-0001'), { prefix: 'GRN', number: '000001' });
   assert.equal(formatSupplierCode('sup-001174'), 'SPL 001174');
   assert.equal(formatSupplierCode(undefined, 7), 'SPL 000007');
 });
