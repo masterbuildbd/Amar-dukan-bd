@@ -1291,7 +1291,9 @@ export function localReceiveLocationTransferTransaction(
     const prevRecvQty = Number(item.receivedQty) || 0;
     const targetRecvQty = entry
       ? Math.min(item.sentQty, Math.max(prevRecvQty, Number(entry.receivedQty) || 0))
-      : item.sentQty;
+      : receivedEntries.length > 0
+        ? prevRecvQty
+        : item.sentQty;
     const ratio = item.sentQty > 0 ? item.sentBaseQty / item.sentQty : 1;
     const targetRecvBaseQty = Number((targetRecvQty * ratio).toFixed(4));
     const deltaBaseQty = Number((targetRecvBaseQty - (item.receivedBaseQty || 0)).toFixed(4));

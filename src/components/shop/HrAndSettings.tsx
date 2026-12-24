@@ -116,6 +116,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
 
   if (!activeShopData || !session) return null;
   const { shop, employees, hrRecords, staff, notifications, activityLogs } = activeShopData;
+  const isDeveloper = session.portal === 'developer';
 
   const handleSaveEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -280,7 +281,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
         customEmployeeFields: splitCsv(profileForm.customEmployeeFields),
         customExpenseCategories: splitCsv(profileForm.customExpenseCategories),
         customUnits: splitCsv(profileForm.customUnits),
-        warehouses: splitCsv(profileForm.warehouses),
+        ...(isDeveloper ? { warehouses: splitCsv(profileForm.warehouses) } : {}),
       });
       setLanguage(profileForm.defaultLanguage as 'en' | 'bn');
       await refreshActiveShop();
@@ -1038,14 +1039,27 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Warehouses (comma-separated)
+                  Warehouses / Locations {isDeveloper ? '(comma-separated)' : '(Read-only)'}
                 </label>
                 <input
                   type="text"
                   value={profileForm.warehouses}
-                  onChange={(e) => setProfileForm({ ...profileForm, warehouses: e.target.value })}
-                  className="erp-input"
+                  onChange={(e) => {
+                    if (isDeveloper) {
+                      setProfileForm({ ...profileForm, warehouses: e.target.value });
+                    }
+                  }}
+                  readOnly={!isDeveloper}
+                  disabled={!isDeveloper}
+                  className={`erp-input ${!isDeveloper ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : ''}`}
                 />
+                {!isDeveloper && (
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {language === 'bn'
+                      ? 'লোকেশন শুধুমাত্র প্ল্যাটফর্ম ডেভেলপার যোগ বা পরিবর্তন করতে পারবেন।'
+                      : 'Store and warehouse locations are managed by the Platform Developer.'}
+                  </p>
+                )}
               </div>
             </div>
           </div>

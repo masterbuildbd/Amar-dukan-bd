@@ -66,7 +66,7 @@ test('filterTransfersByScope hides cancelled transfers from Transfer In while ke
   assert.equal(doesTransferMatchScope(sample[3], 'out', 'cancelled'), true);
 });
 
-test('scope-specific action permissions separate dispatch, cancel, receive, and Developer-only locks strictly', () => {
+test('scope-specific action permissions allow Shop Owners and Developers to operate transfers while keeping location creation Developer-only', () => {
   // Developer portal permissions
   assert.equal(canManageLocationsInScope(true, true), true);
   assert.equal(canCreateTransferOutInScope('out', true, true), true);
@@ -82,19 +82,20 @@ test('scope-specific action permissions separate dispatch, cancel, receive, and 
   assert.equal(canCancelTransferOutInScope('out', true, 'received', true), false);
   assert.equal(canCancelTransferOutInScope('in', true, 'in_transit', true), false);
 
-  // Shop Owner / non-Developer portal: strictly read-only
+  // Shop Owner / authorized manager: can operate transfers, cannot add locations
   assert.equal(canManageLocationsInScope(false, true), false);
-  assert.equal(canCreateTransferOutInScope('out', true, false), false);
-  assert.equal(canReceiveTransferInScope('in', true, 'in_transit', false), false);
-  assert.equal(canCancelTransferOutInScope('out', true, 'in_transit', false), false);
+  assert.equal(canCreateTransferOutInScope('out', true, false), true);
+  assert.equal(canCreateTransferOutInScope('in', true, false), false);
+  assert.equal(canCreateTransferOutInScope('out', false, false), false);
+  assert.equal(canReceiveTransferInScope('in', true, 'in_transit', false), true);
+  assert.equal(canReceiveTransferInScope('in', true, 'partially_received', false), true);
+  assert.equal(canCancelTransferOutInScope('out', true, 'in_transit', false), true);
 });
 
-test('getTransferReadOnlyStatusNote returns null for Developer and clear notes for Shop Owners', () => {
+test('getTransferReadOnlyStatusNote returns null when transfers are enabled for Shop Owners', () => {
   assert.equal(getTransferReadOnlyStatusNote('in_transit', true, 'en'), null);
-  assert.match(getTransferReadOnlyStatusNote('in_transit', false, 'en') || '', /Developer Only/i);
-  assert.match(getTransferReadOnlyStatusNote('partially_received', false, 'en') || '', /Partial/i);
-  assert.match(getTransferReadOnlyStatusNote('received', false, 'en') || '', /Received by Developer/i);
-  assert.match(getTransferReadOnlyStatusNote('cancelled', false, 'en') || '', /Cancelled by Developer/i);
+  assert.equal(getTransferReadOnlyStatusNote('in_transit', false, 'en'), null);
+  assert.equal(getTransferReadOnlyStatusNote('received', false, 'en'), null);
 });
 
 test('getAllowedTransferStatuses excludes cancelled from Transfer In', () => {

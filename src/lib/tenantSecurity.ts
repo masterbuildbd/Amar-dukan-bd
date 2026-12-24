@@ -103,6 +103,7 @@ const SHOP_OWNER_PROTECTED_KEYS = new Set<keyof Shop>([
   'businessType',
   'enabledModules',
   'productPermissions',
+  'warehouses',
   'createdAt',
 ]);
 

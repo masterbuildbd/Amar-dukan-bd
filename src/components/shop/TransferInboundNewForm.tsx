@@ -66,7 +66,7 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
   };
 
   return (
-    <div className="bg-[#f1f3f5] border border-slate-300 rounded-md p-5 sm:p-6 space-y-4">
+    <div className="bg-[#f1f3f5] border border-slate-300 rounded-md p-4 sm:p-5 space-y-4">
       {/* Exact Title */}
       <h2 className="text-[19px] font-bold text-[#1f2937] tracking-tight">
         Transfer Inbound - New
@@ -127,44 +127,44 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
 
       {/* Exact Excel-Style 13-Column Grid */}
       <div className="overflow-x-auto border border-[#b8c2cc] bg-white">
-        <table className="w-full border-collapse text-[12px] text-slate-800">
+        <table className="w-full min-w-[860px] table-fixed border-collapse text-[11px] leading-tight text-slate-800">
           <thead>
             <tr className="bg-[#eef1f4] text-[#1f2937]">
-              <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-9">#</th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[3%]">#</th>
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[8.5%]">
                 Item Receipt Id
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[9%]">
                 Transferred From
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[9%]">
                 Category Name
               </th>
-              <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6.5%]">
                 Item No
               </th>
-              <th className="border border-[#c5ced6] px-3 py-2 font-bold text-center whitespace-nowrap min-w-[160px]">
+              <th className="border border-[#c5ced6] px-1.5 py-2 font-bold text-center w-[13.5%]">
                 Item Name
               </th>
-              <th className="border border-[#c5ced6] px-3 py-2 font-bold text-center whitespace-nowrap min-w-[150px]">
+              <th className="border border-[#c5ced6] px-1.5 py-2 font-bold text-center w-[10.5%]">
                 Item Name (Other Lang.)
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[7.5%]">
                 Brand Name
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[7%]">
                 Packing Size
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[5%]">
                 UOM
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[8%]">
                 Receipt Date
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6%]">
                 Qty
               </th>
-              <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center whitespace-nowrap">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6.5%]">
                 Accepted
               </th>
             </tr>
@@ -184,43 +184,43 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
                   key={row.key}
                   className={idx % 2 === 1 ? 'bg-[#f4f6f8]' : 'bg-white'}
                 >
-                  <td className="border border-[#c5ced6] px-2 py-1.5 text-center font-mono-num">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num">
                     {idx + 1}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center font-mono-num whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
                     {row.receiptId}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
                     {row.transferredFrom}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
                     {row.categoryName}
                   </td>
-                  <td className="border border-[#c5ced6] px-2 py-1.5 text-center font-mono-num whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
                     {row.itemNo}
                   </td>
-                  <td className="border border-[#c5ced6] px-3 py-1.5 text-center">
+                  <td className="border border-[#c5ced6] px-1.5 py-1.5 text-center break-words">
                     {row.itemName}
                   </td>
-                  <td className="border border-[#c5ced6] px-3 py-1.5 text-center">
+                  <td className="border border-[#c5ced6] px-1.5 py-1.5 text-center break-words">
                     {row.itemNameOtherLang}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
                     {row.brandName}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
                     {row.packingSize}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
                     {row.uom}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center font-mono-num whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
                     {row.receiptDate}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center font-mono-num whitespace-nowrap">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num">
                     {formatQtyTwoDecimals(row.pendingQty)}
                   </td>
-                  <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center">
+                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center">
                     <input
                       type="checkbox"
                       checked={row.accepted}

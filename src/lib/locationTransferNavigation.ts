@@ -66,9 +66,9 @@ export function canManageLocationsInScope(
 export function canCreateTransferOutInScope(
   scope: TransferPageScope,
   canManageInventory: boolean,
-  isDeveloper = true
+  _isDeveloper = true
 ): boolean {
-  if (!isDeveloper || !canManageInventory) return false;
+  if (!canManageInventory) return false;
   return scope !== 'in';
 }
 
@@ -76,9 +76,9 @@ export function canReceiveTransferInScope(
   scope: TransferPageScope,
   canManageInventory: boolean,
   status: LocationTransferStatus,
-  isDeveloper = true
+  _isDeveloper = true
 ): boolean {
-  if (!isDeveloper || !canManageInventory) return false;
+  if (!canManageInventory) return false;
   if (scope === 'out') return false;
   return status === 'in_transit' || status === 'partially_received';
 }
@@ -87,29 +87,19 @@ export function canCancelTransferOutInScope(
   scope: TransferPageScope,
   canManageInventory: boolean,
   status: LocationTransferStatus,
-  isDeveloper = true
+  _isDeveloper = true
 ): boolean {
-  if (!isDeveloper || !canManageInventory) return false;
+  if (!canManageInventory) return false;
   if (scope === 'in') return false;
   return status === 'in_transit';
 }
 
 export function getTransferReadOnlyStatusNote(
-  status: LocationTransferStatus,
-  isDeveloper: boolean,
-  lang: 'en' | 'bn' = 'en'
+  _status: LocationTransferStatus,
+  _isDeveloper: boolean,
+  _lang: 'en' | 'bn' = 'en'
 ): string | null {
-  if (isDeveloper) return null;
-  if (status === 'received') {
-    return lang === 'bn' ? 'ডেভেলপার কর্তৃক গৃহীত' : 'Received by Developer';
-  }
-  if (status === 'partially_received') {
-    return lang === 'bn' ? 'ডেভেলপার · আংশিক গৃহীত' : 'Developer Only · Partial Receive';
-  }
-  if (status === 'cancelled') {
-    return lang === 'bn' ? 'ডেভেলপার কর্তৃক বাতিল' : 'Cancelled by Developer';
-  }
-  return lang === 'bn' ? 'ডেভেলপার অ্যাকশন বাকি · পথে' : 'Developer Only · In Transit';
+  return null;
 }
 
 export function getTransferScopeCounts(transfers: LocationTransfer[]): TransferScopeCounts {

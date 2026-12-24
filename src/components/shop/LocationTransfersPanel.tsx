@@ -52,9 +52,17 @@ import {
 import { hasPermission } from '../../lib/permissions';
 import { isDeveloperPortal } from '../../lib/procurementPermissions';
 import { isProductAllowedInModule } from '../../lib/shopModules';
+import {
+  deriveItemReceiptId,
+  InboundReceiveBatch,
+  OutboundGridRow,
+} from '../../lib/transferWorkflow';
+import { getPackingSizeLabel } from '../../lib/erpViews';
 import { convertToBaseQty, formatStockSummary, getEffectiveUnitConversions } from '../../lib/units';
 import { LocationTransfer, LocationTransferItem, LocationTransferStatus, Product, Shop } from '../../types';
 import { TransferDocumentInvoice, TransferInvoiceCopy } from './TransferDocumentInvoice';
+import { TransferInboundNewForm } from './TransferInboundNewForm';
+import { TransferOutboundNewForm } from './TransferOutboundNewForm';
 
 interface DraftLine {
   productId: string;
@@ -118,7 +126,10 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
   const [showAddLocation, setShowAddLocation] = useState(false);
   const [newLocationName, setNewLocationName] = useState('');
 
-  // Dispatch (New Transfer) Modal
+  // Full-page screenshot-matched New forms ('out' = Transfer Outbound - New, 'in' = Transfer Inbound - New)
+  const [activeNewForm, setActiveNewForm] = useState<'out' | 'in' | null>(null);
+
+  // Dispatch (Legacy Modal kept unused for backwards compat only when needed)
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [fromLocation, setFromLocation] = useState<string>(locations[0] || 'Main Store');
   const [toLocation, setToLocation] = useState<string>(locations[1] || '');
@@ -259,24 +270,111 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
   };
 
   const openNewTransferModal = () => {
-    const defaultFrom =
-      locationFilter !== 'all' ? locationFilter : locations[0] || 'Main Store';
-    const defaultTo = locations.find((l) => l !== defaultFrom) || '';
-    const firstWithStock =
-      eligibleProducts.find(
-        (p) => getStockAtLocation(p, defaultFrom, locations[0] || 'Main Store') > 0
-      ) || eligibleProducts[0];
-    setFromLocation(defaultFrom);
-    setToLocation(defaultTo);
-    setSenderNote('');
-    setTransferDate(todayISO());
-    setDraftLines(
-      firstWithStock
-        ? [{ productId: firstWithStock.id, unit: firstWithStock.baseUnit, qty: 1 }]
-        : []
-    );
+    if (!canCreateTransferOutInScope(pageScope, canManageInventory, isDeveloper)) return;
     setErrorMsg('');
-    setShowCreateModal(true);
+    setNotice('');
+    setActiveNewForm('out');
+  };
+
+  const openNewTransferInForm = () => {
+    if (!canManageInventory) return;
+    setErrorMsg('');
+    setNotice('');
+    setActiveNewForm('in');
+  };
+
+  const handleSaveOutboundNewForm = async (payload: {
+    fromLocation: string;
+    toLocation: string;
+    selectedRows: OutboundGridRow[];
+  }) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      const itemsPayload: LocationTransferItem[] = payload.selectedRows.map((row) => {
+        const prod = row.product;
+        const unit = row.uom || prod.baseUnit;
+        const convMap = getEffectiveUnitConversions(prod);
+        const baseQty = convertToBaseQty(row.qty, unit, prod.baseUnit, convMap);
+        const unitCost = Number((prod.purchasePrice || prod.sellingPrice || 0).toFixed(2));
+        return {
+          productId: prod.id,
+          productNameEn: prod.nameEn,
+          productNameBn: prod.nameBn || '',
+          productCode: prod.code,
+          receiptId: row.receiptId || deriveItemReceiptId(prod, prod.id),
+          categoryName: row.categoryName || prod.category || 'General',
+          brandName: row.brandName || prod.brand || '',
+          packingSize: row.packingSize || getPackingSizeLabel(prod),
+          receiptDate: prod.mfgDate || todayISO(),
+          unit,
+          baseUnit: prod.baseUnit,
+          sentQty: Number(row.qty.toFixed(4)),
+          sentBaseQty: baseQty,
+          receivedQty: 0,
+          receivedBaseQty: 0,
+          unitCost,
+          totalValue: Number((baseQty * unitCost).toFixed(2)),
+        };
+      });
+
+      const created = await createLocationTransferTransaction(
+        shop.id,
+        {
+          fromLocation: payload.fromLocation,
+          toLocation: payload.toLocation,
+          items: itemsPayload,
+          senderNote: 'Dispatched via Transfer Outbound - New',
+          date: todayISO(),
+        },
+        session.actorName,
+        session.role
+      );
+      await triggerRefresh();
+      setActiveNewForm(null);
+      setNotice(
+        language === 'bn'
+          ? `ট্রান্সফার ${created.transferNumber} পাঠানো হয়েছে (${payload.fromLocation} থেকে বিয়োগ হয়েছে)। ${payload.toLocation}-এ রিসিভ করলে স্টকে দেখাবে।`
+          : `Transfer ${created.transferNumber} dispatched and deducted from ${payload.fromLocation}. Items will appear at ${payload.toLocation} once received.`
+      );
+      setInvoicePreview({ transfer: created, copy: 'sender' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveInboundNewForm = async (batches: InboundReceiveBatch[]) => {
+    setBusy(true);
+    setErrorMsg('');
+    try {
+      let lastUpdated: LocationTransfer | null = null;
+      for (const batch of batches) {
+        lastUpdated = await receiveLocationTransferTransaction(
+          shop.id,
+          batch.transferId,
+          batch.entries,
+          'Accepted via Transfer Inbound - New',
+          session.actorName,
+          session.role
+        );
+      }
+      await triggerRefresh();
+      setActiveNewForm(null);
+      if (lastUpdated) {
+        setNotice(
+          batches.length === 1
+            ? language === 'bn'
+              ? `${lastUpdated.transferNumber} রিসিভ সম্পন্ন হয়েছে (${lastUpdated.status === 'received' ? 'সম্পূর্ণ' : 'আংশিক'}) — ${lastUpdated.toLocation} স্টকে যোগ হয়েছে।`
+              : `Confirmed receipt for ${lastUpdated.transferNumber} (${lastUpdated.status === 'received' ? 'Received in full' : 'Partially received'}). Stock is now active at ${lastUpdated.toLocation}.`
+            : language === 'bn'
+              ? `${batches.length}টি ট্রান্সফারের আগত পণ্য গ্রহণ সম্পন্ন হয়েছে।`
+              : `Accepted items across ${batches.length} incoming transfers and updated destination stock.`
+        );
+        setInvoicePreview({ transfer: lastUpdated, copy: 'receiver' });
+      }
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleAddLocation = async (e: React.FormEvent) => {
@@ -542,6 +640,43 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      {activeNewForm === 'out' && canCreateTransferOutInScope(pageScope, canManageInventory, isDeveloper) && (
+        <TransferOutboundNewForm
+          products={eligibleProducts}
+          locations={locations}
+          defaultFromLocation={locationFilter !== 'all' ? locationFilter : locations[0] || 'Main Store'}
+          busy={busy}
+          onSave={handleSaveOutboundNewForm}
+          onExit={() => {
+            setErrorMsg('');
+            setActiveNewForm(null);
+          }}
+          onRequestAddLocation={
+            canOperateLocations
+              ? () => {
+                  setErrorMsg('');
+                  setShowAddLocation(true);
+                }
+              : undefined
+          }
+        />
+      )}
+
+      {activeNewForm === 'in' && canManageInventory && (
+        <TransferInboundNewForm
+          transfers={sortedTransfers}
+          products={products}
+          busy={busy}
+          onSave={handleSaveInboundNewForm}
+          onExit={() => {
+            setErrorMsg('');
+            setActiveNewForm(null);
+          }}
+        />
+      )}
+
+      {!activeNewForm && (
+      <>
       {/* View Switcher (combined mode only) or Dedicated Scoped Header */}
       {scopedView ? (
         <div className="erp-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 no-print">
@@ -570,21 +705,13 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                     : 'Location Transfer In'}
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                {!isDeveloper
-                  ? scopedView === 'out'
-                    ? language === 'bn'
-                      ? 'রিড-অনলি স্ট্যাটাস ভিউ · ট্রান্সফার আউট অনুমোদন ও প্রেরণ ডেভেলপার পোর্টাল থেকে পরিচালিত হয়।'
-                      : 'Read-only status view · Transfer Out dispatches are managed by Developer Portal.'
-                    : language === 'bn'
-                      ? 'রিড-অনলি স্ট্যাটাস ভিউ · ট্রান্সফার ইন রিসিভ ও কনফার্মেশন ডেভেলপার পোর্টাল থেকে পরিচালিত হয়।'
-                      : 'Read-only status view · Transfer In receipts are confirmed in Developer Portal.'
-                  : scopedView === 'out'
-                    ? language === 'bn'
-                      ? 'এক লোকেশন থেকে অন্য লোকেশনে পণ্য পাঠান ও আউটগোয়িং চালান পরিচালনা করুন।'
-                      : 'Dispatch stock from source locations, print sender challans, and track outgoing transfers.'
-                    : language === 'bn'
-                      ? 'আগত ট্রান্সফার যাচাই করুন ও রিসিভ কনফার্ম করে গন্তব্য স্টকে যোগ করুন।'
-                      : 'Verify incoming dispatches, confirm received quantities, and post stock to destination locations.'}
+                {scopedView === 'out'
+                  ? language === 'bn'
+                    ? 'এক লোকেশন থেকে অন্য লোকেশনে পণ্য পাঠান ও আউটগোয়িং চালান পরিচালনা করুন।'
+                    : 'Dispatch stock from source locations, print sender challans, and track outgoing transfers.'
+                  : language === 'bn'
+                    ? 'আগত ট্রান্সফার যাচাই করুন ও রিসিভ কনফার্ম করে গন্তব্য স্টকে যোগ করুন।'
+                    : 'Verify incoming dispatches, confirm received quantities, and post stock to destination locations.'}
               </p>
             </div>
           </div>
@@ -640,8 +767,18 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                 onClick={openNewTransferModal}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#059669] hover:bg-[#047857] text-white transition-colors whitespace-nowrap"
               >
-                <Send className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" />
                 <span>{language === 'bn' ? 'নতুন ট্রান্সফার আউট' : 'New Transfer Out'}</span>
+              </button>
+            )}
+            {scopedView === 'in' && canManageInventory && (
+              <button
+                type="button"
+                onClick={openNewTransferInForm}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#059669] hover:bg-[#047857] text-white transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{language === 'bn' ? 'নতুন ট্রান্সফার ইন' : 'New Transfer In'}</span>
               </button>
             )}
           </div>
@@ -937,10 +1074,22 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                 <span>Search</span>
               </button>
 
-              {!scopedView && canCreateTransferOutInScope(pageScope, canManageInventory, isDeveloper) && (
+              {viewMode === 'out' &&
+                canCreateTransferOutInScope(pageScope, canManageInventory, isDeveloper) && (
+                  <button
+                    type="button"
+                    onClick={openNewTransferModal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#059669] hover:bg-[#047857] text-white transition-colors whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New</span>
+                  </button>
+                )}
+
+              {viewMode === 'in' && canManageInventory && (
                 <button
                   type="button"
-                  onClick={openNewTransferModal}
+                  onClick={openNewTransferInForm}
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#059669] hover:bg-[#047857] text-white transition-colors whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1433,7 +1582,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                     <span>{language === 'bn' ? 'প্রেরক ইনভয়েস' : 'Sender Invoice'}</span>
                   </button>
 
-                  {isDeveloper && canManageInventory && (
+                  {canManageInventory && (
                     <button
                       type="button"
                       disabled={busy}
@@ -1445,7 +1594,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                     </button>
                   )}
 
-                  {isDeveloper && canManageInventory && tr.status === 'in_transit' && (
+                  {canManageInventory && tr.status === 'in_transit' && (
                     confirmCancelId === tr.id ? (
                       <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
                         <span className="text-[11px] text-rose-700 font-medium">Return stock?</span>
@@ -1639,7 +1788,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                           <FileText className="w-3 h-3" />
                           <span>Receiver Inv</span>
                         </button>
-                        {isDeveloper && canManageInventory &&
+                        {canManageInventory &&
                           (tr.status === 'in_transit' || tr.status === 'partially_received') && (
                             <button
                               type="button"
@@ -1741,6 +1890,8 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
         </div>
       </div>
       </div>
+      )}
+      </>
       )}
 
       {/* ADD LOCATION MODAL */}
@@ -1863,13 +2014,15 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                     <label className="block text-xs font-medium text-slate-700">
                       To Location (Receiver)
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setShowAddLocation(true)}
-                      className="text-[11px] font-medium text-emerald-700 hover:underline"
-                    >
-                      + Add Location
-                    </button>
+                    {canOperateLocations && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAddLocation(true)}
+                        className="text-[11px] font-medium text-emerald-700 hover:underline"
+                      >
+                        + Add Location
+                      </button>
+                    )}
                   </div>
                   <select
                     value={toLocation}
@@ -1909,13 +2062,15 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                       ? 'ট্রান্সফার করতে কমপক্ষে ২টি লোকেশন প্রয়োজন। নতুন একটি লোকেশন যোগ করুন।'
                       : 'You currently have only 1 location. Add a second location to transfer items.'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddLocation(true)}
-                    className="erp-btn-primary py-1 px-3 text-[11px]"
-                  >
-                    + Add 2nd Location
-                  </button>
+                  {canOperateLocations && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddLocation(true)}
+                      className="erp-btn-primary py-1 px-3 text-[11px]"
+                    >
+                      + Add 2nd Location
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -2263,11 +2418,12 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
         </div>
       )}
 
-      {/* DUAL COPY INVOICE MODAL */}
+      {/* DUAL COPY PREVIEW & INVOICE MODAL */}
       {invoicePreview && (
         <TransferDocumentInvoice
           transfer={invoicePreview.transfer}
           shop={shop}
+          products={products}
           initialCopy={invoicePreview.copy}
           initialLang={language}
           onClose={() => setInvoicePreview(null)}

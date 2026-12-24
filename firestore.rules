@@ -284,7 +284,7 @@ service cloud.firestore {
             'invoiceSignature', 'invoiceTemplate', 'currency', 'defaultLanguage',
             'customProductFields', 'customCustomerFields', 'customSupplierFields',
             'customEmployeeFields', 'customExpenseCategories', 'customUnits',
-            'warehouses', 'totalSalesAmount', 'totalOrdersCount',
+            'totalSalesAmount', 'totalOrdersCount',
             'lowStockThresholdDefault', 'smsAutoSchedule', 'updatedAt'
           ])
         ) || (
@@ -313,17 +313,32 @@ service cloud.firestore {
         allow delete: if isValidId(shopId) && isValidId(staffId) && isShopOwnerOnly(shopId);
       }
 
+      match /locationTransfers/{transferId} {
+        allow get: if isValidId(shopId) && isValidId(transferId) && isShopAuthorized(shopId);
+        allow list: if isValidId(shopId) && isShopAuthorized(shopId) && existing().shopId == shopId;
+        allow create: if isValidId(shopId) && isValidId(transferId)
+          && isValidShopRecord(incoming(), shopId)
+          && shopExists(shopId)
+          && isShopAuthorized(shopId);
+        allow update: if isValidId(shopId) && isValidId(transferId)
+          && isValidShopRecord(incoming(), shopId)
+          && incoming().shopId == existing().shopId
+          && shopExists(shopId)
+          && isShopAuthorized(shopId);
+        allow delete: if isValidId(shopId) && isValidId(transferId) && isDeveloper();
+      }
+
       match /{subcollection}/{docId} {
         allow get: if isValidId(shopId) && isValidId(docId)
           && subcollection in [
-            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'products', 'inventoryLogs', 'suppliers', 'purchases',
             'customers', 'sales', 'payments', 'expenses', 'employees',
             'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
           ]
           && isShopAuthorized(shopId);
         allow list: if isValidId(shopId)
           && subcollection in [
-            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'products', 'inventoryLogs', 'suppliers', 'purchases',
             'customers', 'sales', 'payments', 'expenses', 'employees',
             'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
           ]
@@ -331,7 +346,7 @@ service cloud.firestore {
           && existing().shopId == shopId;
         allow create: if isValidId(shopId) && isValidId(docId)
           && subcollection in [
-            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'products', 'inventoryLogs', 'suppliers', 'purchases',
             'customers', 'sales', 'payments', 'expenses', 'employees',
             'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
           ]
@@ -340,7 +355,7 @@ service cloud.firestore {
           && isShopAuthorized(shopId);
         allow update: if isValidId(shopId) && isValidId(docId)
           && subcollection in [
-            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'products', 'inventoryLogs', 'suppliers', 'purchases',
             'customers', 'sales', 'payments', 'expenses', 'employees',
             'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
           ]
@@ -350,7 +365,7 @@ service cloud.firestore {
           && isShopAuthorized(shopId);
         allow delete: if isValidId(shopId) && isValidId(docId)
           && subcollection in [
-            'products', 'inventoryLogs', 'locationTransfers', 'suppliers', 'purchases',
+            'products', 'inventoryLogs', 'suppliers', 'purchases',
             'customers', 'sales', 'payments', 'expenses', 'employees',
             'hrRecords', 'smsLogs', 'notifications', 'activityLogs'
           ]

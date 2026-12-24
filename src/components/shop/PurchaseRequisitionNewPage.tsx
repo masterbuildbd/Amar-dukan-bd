@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, Filter, Plus, Search, Send, X } from 'lucide-react';
+import { ArrowLeft, Filter, Plus, Search, Send, X } from 'lucide-react';
 import {
   ALL_SELL_AND_OPS_MODULES,
   buildReceivedCashPurchaseItems,
@@ -47,7 +47,6 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
   );
   const [invoiceNo, setInvoiceNo] = useState('0');
   const [locationName, setLocationName] = useState(warehouses[0]);
-  const [department, setDepartment] = useState('Operation');
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [qtyMap, setQtyMap] = useState<Record<string, string>>({});
@@ -55,7 +54,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
   const [expiryMap, setExpiryMap] = useState<Record<string, string>>({});
   const [remarkMap, setRemarkMap] = useState<Record<string, string>>({});
   const [uomMap, setUomMap] = useState<Record<string, string>>({});
-  const [sortQtyDesc, setSortQtyDesc] = useState(false);
+  const [sortQtyDesc, setSortQtyDesc] = useState(true);
   const [localAddedProducts, setLocalAddedProducts] = useState<Product[]>([]);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickAddBusy, setQuickAddBusy] = useState(false);
@@ -90,9 +89,12 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
       );
     });
     if (!sortQtyDesc) return filtered;
-    return [...filtered].sort(
-      (a, b) => (Number(qtyMap[b.id]) || 0) - (Number(qtyMap[a.id]) || 0)
-    );
+    return [...filtered].sort((a, b) => {
+      const qa = Number(qtyMap[a.id]) || 0;
+      const qb = Number(qtyMap[b.id]) || 0;
+      if (qb !== qa) return qb - qa;
+      return 0;
+    });
   }, [allProducts, isCashMode, searchInput, appliedSearch, sortQtyDesc, qtyMap]);
 
   const cashEntries = useMemo(
@@ -128,8 +130,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
     [existingPurchases]
   );
 
-  const handleQuickAddItem = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleQuickAddItem = async () => {
     const nameEn = newItemForm.nameEn.trim();
     if (!nameEn) return;
     setQuickAddBusy(true);
@@ -270,7 +271,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
         status: isCashMode ? 'received' : 'requisition',
         warehouseTo: locationName || warehouses[0],
         challanNo: isCashMode && cleanedInvoice ? cleanedInvoice : undefined,
-        department: department.trim() || 'Operation',
+        department: 'Operation',
         requestedBy: session.actorName,
         cashPrepaid: false,
         date: today,
@@ -305,232 +306,206 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {/* Header matching Screenshot */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <form
+      onSubmit={handleSubmit}
+      className="bg-[#f2f2f2] -mx-4 sm:-mx-6 -my-4 sm:-my-6 px-5 sm:px-7 py-5 min-h-[calc(100vh-110px)] flex flex-col"
+    >
+      {/* Top Title Row — exact clean flat style from reference screenshots */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h1 className="text-[22px] font-semibold tracking-tight text-[#2b2d30] leading-tight">
+          {isCashMode
+            ? language === 'bn'
+              ? 'Purchase Requisition - New : নগদ ক্রয় Cash purchases'
+              : 'Purchase Requisition - New : Cash purchases'
+            : language === 'bn'
+              ? 'Purchase Requisition - New'
+              : 'Purchase Requisition - New'}
+        </h1>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {isCashMode && (
+            <button
+              type="button"
+              onClick={() => setShowQuickAdd((prev) => !prev)}
+              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-[3px] border border-[#b5bbc4] bg-white text-[#2b2d30] hover:bg-slate-50 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{language === 'bn' ? 'নতুন আইটেম' : 'New Item'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onBack}
-            className="erp-btn-secondary py-1.5 shrink-0"
+            className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-[3px] border border-[#b5bbc4] bg-white text-[#2b2d30] hover:bg-slate-50 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{language === 'bn' ? 'তালিকায় ফিরুন' : 'Back'}</span>
+            <span>{language === 'bn' ? 'ফিরুন' : 'Back'}</span>
           </button>
-          <div className="min-w-0">
-            <h1 className="text-xl font-display font-bold text-slate-900 truncate">
-              {isCashMode
-                ? language === 'bn'
-                  ? 'Purchase Requisition - New : নগদ ক্রয় (Cash purchases)'
-                  : 'Purchase Requisition - New : Cash purchases'
-                : language === 'bn'
-                  ? 'পারচেজ রিকুইজিশন - নতুন'
-                  : 'Purchase Requisition - New'}
-            </h1>
-            {isCashMode && (
-              <p className="text-xs text-slate-500 mt-0.5">
-                {language === 'bn'
-                  ? `রিসিভ করলে অটো PRN (${nextAutoPrnPreview}) তৈরি হবে এবং আইটেমগুলো Sell (POS), Inventory ও সকল লিস্টে চলে যাবে।`
-                  : `Auto-generates PRN (${nextAutoPrnPreview}) on receive and immediately adds items to POS Sell list, Inventory, Barcodes & all linked lists.`}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-slate-700 font-mono-num shrink-0">
-          <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-          <span>
-            {cashEntries.length} {language === 'bn' ? 'টি নির্বাচিত' : 'selected'} ·{' '}
-            <strong className="text-slate-900">{formatBDT(estimatedTotal, language)}</strong>
-          </span>
         </div>
       </div>
 
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-900">
+        <div className="mb-4 px-3 py-2 rounded-[3px] bg-rose-50 border border-rose-300 text-xs font-medium text-rose-900">
           {errorMsg}
         </div>
       )}
 
-      {/* Top Controls matching Reference Screenshot */}
-      <div className="bg-[#f3f4f6] border border-slate-300 rounded-lg p-5 space-y-4">
-        {isCashMode ? (
-          <>
-            {/* Stacked Subject & Invoice No. exactly like screenshot */}
-            <div className="space-y-3 max-w-sm">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Subject
-                </label>
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Subject"
-                  aria-label="Subject"
-                  className="w-full h-10 px-3 text-sm bg-transparent border border-slate-400 rounded-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1B3252] focus:bg-white"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Invoice No.
-                </label>
-                <input
-                  type="text"
-                  value={invoiceNo}
-                  onChange={(e) => setInvoiceNo(e.target.value)}
-                  placeholder="0"
-                  aria-label="Invoice No."
-                  className="w-full h-10 px-3 text-sm font-mono-num bg-transparent border border-slate-400 rounded-sm text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-[#1B3252] focus:bg-white"
-                />
-              </div>
+      {/* Top Fields — flush on #f2f2f2 canvas, NO inner card box */}
+      {isCashMode ? (
+        <div className="space-y-4 mb-6">
+          <div className="space-y-3 max-w-[330px]">
+            <div>
+              <label className="block text-[12px] font-normal text-[#4b5563] mb-1">
+                Subject
+              </label>
+              <input
+                type="text"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                placeholder="Subject"
+                aria-label="Subject"
+                className="w-full h-[38px] px-3 text-[13px] bg-transparent border border-[#9aa0a6] rounded-[3px] text-[#202124] placeholder:text-[#70757a] focus:outline-none focus:border-[#153E75]"
+                required
+              />
             </div>
+            <div>
+              <label className="block text-[12px] font-normal text-[#4b5563] mb-1">
+                Invoice No.
+              </label>
+              <input
+                type="text"
+                value={invoiceNo}
+                onChange={(e) => setInvoiceNo(e.target.value)}
+                placeholder="0"
+                aria-label="Invoice No."
+                className="w-full h-[38px] px-3 text-[13px] font-mono-num bg-transparent border border-[#9aa0a6] rounded-[3px] text-[#202124] placeholder:text-[#70757a] focus:outline-none focus:border-[#153E75]"
+              />
+            </div>
+          </div>
 
-            {/* Location Name & Search row matching screenshot */}
-            <div className="flex flex-wrap items-center gap-4 pt-2">
-              <div className="relative w-full sm:w-[320px]">
-                <label className="absolute -top-2 left-2.5 px-1 bg-[#f3f4f6] text-[11px] font-medium text-slate-600 z-10">
-                  Location Name
-                </label>
-                <select
-                  value={locationName}
-                  onChange={(e) => setLocationName(e.target.value)}
-                  aria-label="Location Name"
-                  className="w-full h-10 px-3 text-sm bg-transparent border border-slate-400 rounded-sm text-slate-900 focus:outline-none focus:border-[#1B3252] focus:bg-white"
-                >
-                  {warehouses.map((w) => (
-                    <option key={w} value={w}>
-                      {w}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-[340px] h-10 px-3 bg-transparent border border-slate-400 rounded-sm focus-within:border-[#1B3252] focus-within:bg-white">
-                <Search className="w-4 h-4 text-slate-500 shrink-0" />
-                <input
-                  type="text"
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search"
-                  aria-label="Search cash purchase items"
-                  className="w-full text-sm bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-500"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setShowQuickAdd((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 h-10 px-3.5 text-xs font-semibold rounded-sm border border-emerald-700 text-emerald-800 bg-white hover:bg-emerald-50 transition-colors whitespace-nowrap"
+          {/* Location Name & Search row matching Cash Purchase screenshot */}
+          <div className="flex flex-wrap items-center gap-6 pt-3">
+            <div className="relative w-full sm:w-[360px]">
+              <label className="absolute -top-2 left-2.5 px-1 bg-[#f2f2f2] text-[11px] font-normal text-[#6b7280] z-10 pointer-events-none">
+                Location Name
+              </label>
+              <select
+                value={locationName}
+                onChange={(e) => setLocationName(e.target.value)}
+                aria-label="Location Name"
+                className="w-full h-[42px] px-3 text-[14px] bg-transparent border border-[#b0b5bc] rounded-[3px] text-[#202124] focus:outline-none focus:border-[#153E75]"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{language === 'bn' ? 'নতুন আইটেম যোগ করুন' : 'New Item'}</span>
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Subject
-                </label>
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Purchase Requisition"
-                  className="erp-input"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Department Name
-                </label>
-                <input
-                  type="text"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  placeholder="Operation"
-                  className="erp-input"
-                />
-              </div>
+                {warehouses.map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
             </div>
 
-            <div className="flex flex-wrap items-end gap-3 pt-1">
-              <div className="min-w-[220px] flex-1 max-w-xs">
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Location Name
-                </label>
-                <select
-                  value={locationName}
-                  onChange={(e) => setLocationName(e.target.value)}
-                  className="erp-select"
-                >
-                  {warehouses.map((w) => (
-                    <option key={w} value={w}>
-                      {w}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="flex items-center gap-2 w-full sm:w-[270px] h-[42px] px-3 bg-transparent border border-[#b0b5bc] rounded-[3px] focus-within:border-[#153E75]">
+              <Search className="w-4 h-4 text-[#6b7280] shrink-0" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search"
+                aria-label="Search cash purchase items"
+                className="w-full text-[13px] bg-transparent focus:outline-none text-[#202124] placeholder:text-[#80868b]"
+              />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5 mb-6">
+          {/* Standard PRN: Single Subject input matching Vairsa screenshot */}
+          <div className="max-w-[330px]">
+            <label className="block text-[12px] font-normal text-[#4b5563] mb-1">
+              Subject
+            </label>
+            <input
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Purchase Requisition"
+              aria-label="Subject"
+              className="w-full h-[38px] px-3 text-[13px] bg-transparent border border-[#9aa0a6] rounded-[3px] text-[#202124] placeholder:text-[#70757a] focus:outline-none focus:border-[#153E75]"
+              required
+            />
+          </div>
 
-              <div className="min-w-[220px] flex-1 max-w-sm">
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Search
-                </label>
-                <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-lg px-3 py-2 focus-within:border-[#133463]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        setAppliedSearch(searchInput);
-                      }
-                    }}
-                    placeholder="Search item no, category, name..."
-                    className="w-full text-xs bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setAppliedSearch(searchInput)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#133463] hover:bg-[#0e274b] text-white transition-colors whitespace-nowrap"
+          {/* Standard PRN: Location Name + Search + SEARCH + SHOW ALL */}
+          <div className="flex flex-wrap items-center gap-4 pt-1">
+            <div className="relative w-full sm:w-[360px]">
+              <label className="absolute -top-2 left-2.5 px-1 bg-[#f2f2f2] text-[11px] font-normal text-[#6b7280] z-10 pointer-events-none">
+                Location Name
+              </label>
+              <select
+                value={locationName}
+                onChange={(e) => setLocationName(e.target.value)}
+                aria-label="Location Name"
+                className="w-full h-[42px] px-3 text-[14px] bg-transparent border border-[#b0b5bc] rounded-[3px] text-[#202124] focus:outline-none focus:border-[#153E75]"
               >
-                <Search className="w-3.5 h-3.5" />
-                <span>Search</span>
-              </button>
+                {warehouses.map((w) => (
+                  <option key={w} value={w}>
+                    {w}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchInput('');
-                  setAppliedSearch('');
+            <div className="relative w-full sm:w-[270px]">
+              <label className="absolute -top-2 left-2.5 px-1 bg-[#f2f2f2] text-[11px] font-normal text-[#6b7280] z-10 pointer-events-none">
+                Search
+              </label>
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    setAppliedSearch(searchInput);
+                  }
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-200/80 hover:bg-slate-300/80 text-slate-700 transition-colors whitespace-nowrap"
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span>Show All</span>
-              </button>
+                placeholder="Search"
+                aria-label="Search purchase requisition items"
+                className="w-full h-[42px] px-3 text-[13px] bg-transparent border border-[#b0b5bc] rounded-[3px] text-[#202124] placeholder:text-[#9ca3af] focus:outline-none focus:border-[#153E75]"
+              />
             </div>
-          </>
-        )}
-      </div>
 
-      {/* Inline Quick Add New Item panel for Cash Purchase */}
+            <button
+              type="button"
+              onClick={() => setAppliedSearch(searchInput)}
+              className="inline-flex items-center gap-1.5 h-[42px] px-4 text-[12px] font-semibold tracking-wide uppercase rounded-[3px] bg-[#0F3C78] hover:bg-[#0B2D5C] text-white transition-colors whitespace-nowrap"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>SEARCH</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput('');
+                setAppliedSearch('');
+              }}
+              className="inline-flex items-center gap-1.5 h-[42px] px-4 text-[12px] font-semibold tracking-wide uppercase rounded-[3px] bg-[#E2E6EC] hover:bg-[#D5DBE3] text-[#7A8494] transition-colors whitespace-nowrap"
+            >
+              <Filter className="w-3.5 h-3.5" />
+              <span>SHOW ALL</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Optional Inline Quick Add New Item panel for Cash Purchase */}
       {isCashMode && showQuickAdd && (
-        <div className="bg-white border border-emerald-300 rounded-lg p-4 space-y-3">
+        <div className="mb-4 bg-white border border-[#b5bbc4] rounded-[3px] p-4 space-y-3">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold text-slate-900">
+            <h3 className="text-xs font-semibold text-slate-900">
               {language === 'bn'
-                ? 'নতুন আইটেম তৈরি করুন (স্বয়ংক্রিয়ভাবে POS ও সকল লিস্টে যাবে)'
-                : 'Add New Item (Automatically synced to POS Sell List, Inventory & Barcodes)'}
+                ? 'নতুন আইটেম তৈরি করুন (POS, Inventory ও সকল লিস্টে যুক্ত হবে)'
+                : 'Add New Item (Syncs directly to POS Sell List, Inventory & Barcodes)'}
             </h3>
             <button
               type="button"
@@ -615,7 +590,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
               type="button"
               disabled={quickAddBusy || !newItemForm.nameEn.trim()}
               onClick={handleQuickAddItem}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50"
+              className="px-3.5 py-1.5 text-xs font-semibold rounded-[3px] bg-[#0F3C78] hover:bg-[#0B2D5C] text-white disabled:opacity-50"
             >
               {quickAddBusy ? 'Adding...' : 'Add to Cash Purchase'}
             </button>
@@ -623,235 +598,258 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
         </div>
       )}
 
-      {/* Spreadsheet Item Catalog Table matching Screenshot */}
-      <div className="bg-white border border-slate-300 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead className="sticky top-0 z-10 bg-[#eef0f3] border-b border-slate-300 text-slate-800">
-              <tr>
-                <th className="px-2 py-2.5 font-semibold whitespace-nowrap">
-                  {isCashMode ? 'Item Id' : 'Item No'}
-                </th>
-                <th className="px-2 py-2.5 font-semibold leading-tight max-w-[110px]">
-                  Category Name
-                </th>
-                <th className="px-2 py-2.5 font-semibold leading-tight min-w-[125px]">
-                  Item Name
-                </th>
-                <th className="px-2 py-2.5 font-semibold leading-tight min-w-[115px]">
-                  Item Name (Other Lang.)
-                </th>
-                <th className="px-2 py-2.5 font-semibold leading-tight whitespace-nowrap">
-                  Packing Size
-                </th>
-                <th className="px-2 py-2.5 font-semibold whitespace-nowrap">UOM</th>
-                <th className="px-2 py-2.5 font-semibold leading-tight">
-                  <button
-                    type="button"
-                    onClick={() => setSortQtyDesc((prev) => !prev)}
-                    className="inline-flex items-center gap-1 hover:text-slate-950 whitespace-nowrap"
-                  >
-                    <span>Qty Requested</span>
-                    <span aria-hidden="true" className="text-[11px]">
-                      {sortQtyDesc ? '↓' : '↕'}
-                    </span>
-                  </button>
-                </th>
-                {isCashMode && (
-                  <>
-                    <th className="px-2 py-2.5 font-semibold whitespace-nowrap">Price</th>
-                    <th className="px-2 py-2.5 font-semibold whitespace-nowrap">Expiry Date</th>
-                  </>
-                )}
-                <th className="px-2 py-2.5 font-semibold whitespace-nowrap">Remarks</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {rows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={isCashMode ? 10 : 8}
-                    className="px-4 py-10 text-center text-slate-500"
-                  >
-                    {language === 'bn'
-                      ? 'কোনো পণ্য পাওয়া যায়নি।'
-                      : 'No matching catalog items found.'}
-                  </td>
-                </tr>
-              ) : (
-                rows.map((p, idx) => {
-                  const itemNo = isCashMode
-                    ? formatCashPurchaseItemId(p, idx)
-                    : p.productNumber || p.code || String(idx + 1).padStart(6, '0');
-                  const packSize = getPackingSizeLabel(p);
-                  const convUnits = Object.keys(getEffectiveUnitConversions(p));
-                  const chosenUom = uomMap[p.id] || p.baseUnit || convUnits[0] || 'PCS';
-                  const hasQty = Number(qtyMap[p.id] || 0) > 0;
-                  const priceValue =
-                    priceMap[p.id] !== undefined
-                      ? priceMap[p.id]
-                      : String(p.purchasePrice ?? 0);
-                  const expiryValue = expiryMap[p.id] ?? p.expiryDate ?? today;
-
-                  return (
-                    <tr
-                      key={p.id}
-                      className={`transition-colors ${
-                        hasQty ? 'bg-emerald-50/60' : idx % 2 === 1 ? 'bg-slate-50/60' : 'bg-white'
-                      }`}
-                    >
-                      <td className="px-2 py-2 font-mono-num text-[11px] text-slate-700 whitespace-nowrap">
-                        {itemNo}
-                      </td>
-                      <td className="px-2 py-2 text-[11px] text-slate-700 leading-snug max-w-[105px]">
-                        {p.category || 'General'}
-                      </td>
-                      <td className="px-2 py-2 font-medium text-[11.5px] text-slate-900 leading-snug">
-                        {p.nameEn}
-                      </td>
-                      <td className="px-2 py-2 text-[11px] text-slate-600 leading-snug">
-                        {p.nameBn || '—'}
-                      </td>
-                      <td className="px-2 py-2 text-[11px] text-slate-700 font-mono-num whitespace-nowrap">
-                        {packSize}
-                      </td>
-                      <td className="px-2 py-2 whitespace-nowrap">
-                        {convUnits.length > 1 ? (
-                          <select
-                            value={chosenUom}
-                            onChange={(e) =>
-                              setUomMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                            }
-                            className="px-1 py-1 text-[11px] border border-slate-300 rounded-sm bg-white text-slate-800 focus:outline-none focus:border-[#1B3252]"
-                          >
-                            {convUnits.map((u) => (
-                              <option key={u} value={u}>
-                                {u}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span className="text-[11px] text-slate-700">{chosenUom}</span>
-                        )}
-                      </td>
-                      <td className="px-2 py-2">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          value={qtyMap[p.id] ?? ''}
-                          placeholder="0"
-                          aria-label={`Qty Requested for ${p.nameEn}`}
-                          onChange={(e) =>
-                            setQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                          }
-                          className={`w-[66px] h-8 px-1.5 text-xs font-mono-num border rounded-[2px] bg-transparent focus:outline-none focus:bg-white focus:border-[#1B3252] ${
-                            hasQty
-                              ? 'border-emerald-600 font-bold text-emerald-950 bg-white'
-                              : 'border-slate-500 text-slate-900'
-                          }`}
-                        />
-                      </td>
-                      {isCashMode && (
-                        <>
-                          <td className="px-2 py-2">
-                            <input
-                              type="number"
-                              min={0}
-                              step="any"
-                              value={priceValue}
-                              aria-label={`Price for ${p.nameEn}`}
-                              onChange={(e) =>
-                                setPriceMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                              }
-                              className="w-[62px] h-8 px-1.5 text-xs font-mono-num font-semibold bg-[#F5C518] border border-[#C69908] rounded-[2px] text-slate-950 focus:outline-none focus:ring-1 focus:ring-slate-900"
-                            />
-                          </td>
-                          <td className="px-2 py-2">
-                            <input
-                              type="date"
-                              value={expiryValue}
-                              aria-label={`Expiry Date for ${p.nameEn}`}
-                              onChange={(e) =>
-                                setExpiryMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                              }
-                              className="w-[122px] h-8 px-1.5 text-[11px] font-mono-num border border-slate-400 rounded-[2px] bg-transparent focus:outline-none focus:bg-white focus:border-[#1B3252]"
-                            />
-                          </td>
-                        </>
-                      )}
-                      <td className="px-2 py-2">
-                        <input
-                          type="text"
-                          value={remarkMap[p.id] ?? ''}
-                          placeholder="Remark..."
-                          aria-label={`Remarks for ${p.nameEn}`}
-                          onChange={(e) =>
-                            setRemarkMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                          }
-                          className="w-full min-w-[92px] max-w-[140px] h-8 px-1.5 text-xs border border-slate-400 rounded-[2px] bg-transparent text-slate-800 focus:outline-none focus:bg-white focus:border-[#1B3252]"
-                        />
-                      </td>
-                    </tr>
-                  );
-                })
+      {/* Flush Spreadsheet Table directly on #f2f2f2 canvas — exact screenshot match */}
+      <div className="flex-1 overflow-x-auto">
+        <table className="w-full text-left text-[12px] border-collapse">
+          <thead className="sticky top-0 z-10 bg-[#f2f2f2] border-b border-[#d4d8df] text-[#3c4043]">
+            <tr>
+              <th className="px-2 py-2.5 font-medium whitespace-nowrap">
+                {isCashMode ? 'Item Id' : 'Item No'}
+              </th>
+              <th className="px-2 py-2.5 font-medium leading-tight max-w-[115px]">
+                Category Name
+              </th>
+              <th className="px-2 py-2.5 font-medium leading-tight min-w-[125px]">
+                Item Name
+              </th>
+              <th className="px-2 py-2.5 font-medium leading-tight min-w-[115px]">
+                Item Name (Other Lang.)
+              </th>
+              <th className="px-2 py-2.5 font-medium leading-tight whitespace-nowrap">
+                Packing Size
+              </th>
+              <th className="px-2 py-2.5 font-medium whitespace-nowrap">UOM</th>
+              <th className="px-2 py-2.5 font-medium leading-tight">
+                <button
+                  type="button"
+                  onClick={() => setSortQtyDesc((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 hover:text-slate-950 text-left"
+                >
+                  <span className="leading-tight">
+                    Qty
+                    <br />
+                    Requested
+                  </span>
+                  <span aria-hidden="true" className="text-[12px] text-[#3c4043]">
+                    {sortQtyDesc ? '↓' : '↑'}
+                  </span>
+                </button>
+              </th>
+              {isCashMode && (
+                <>
+                  <th className="px-2 py-2.5 font-medium whitespace-nowrap">Price</th>
+                  <th className="px-2 py-2.5 font-medium whitespace-nowrap">Expiry Date</th>
+                </>
               )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Footer Submit Strip */}
-        <div className="px-5 py-3.5 border-t border-slate-300 bg-[#f3f4f6] flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-slate-700 font-mono-num">
-            {cashEntries.length > 0 ? (
-              <span>
-                <strong className="text-slate-950">{cashEntries.length}</strong>{' '}
-                {isCashMode
-                  ? language === 'bn'
-                    ? `টি পণ্য রিসিভ হবে · অটো PRN: ${nextAutoPrnPreview} · মোট:`
-                    : `items will be received · Auto PRN: ${nextAutoPrnPreview} · Total:`
-                  : language === 'bn'
-                    ? 'টি পণ্য সাবমিট হবে · আনুমানিক মোট:'
-                    : 'items will be submitted · Est. Total:'}{' '}
-                <strong className="text-emerald-800">{formatBDT(estimatedTotal, language)}</strong>
-              </span>
+              <th className="px-2 py-2.5 font-medium whitespace-nowrap">
+                {isCashMode ? 'Remarks' : 'Remark'}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#dcdfe4]">
+            {rows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={isCashMode ? 10 : 8}
+                  className="px-4 py-12 text-center text-[#5f6368]"
+                >
+                  {language === 'bn'
+                    ? 'কোনো পণ্য পাওয়া যায়নি।'
+                    : 'No matching catalog items found.'}
+                </td>
+              </tr>
             ) : (
-              <span>
-                {isCashMode
-                  ? language === 'bn'
-                    ? 'Subject ও Invoice No. লিখে প্রয়োজনীয় পণ্যের Qty Requested, Price ও Expiry Date দিন।'
-                    : 'Enter Subject, Invoice No., Qty Requested, yellow Price, and Expiry Date — then Receive & Generate PRN.'
-                  : language === 'bn'
-                    ? 'প্রয়োজনীয় পণ্যের ঘরে Qty Requested লিখুন।'
-                    : 'Enter Qty Requested on the items you need, then submit.'}
-              </span>
+              rows.map((p, idx) => {
+                const itemNo = formatCashPurchaseItemId(p, idx);
+                const packSize = getPackingSizeLabel(p);
+                const convUnits = Object.keys(getEffectiveUnitConversions(p));
+                const chosenUom = uomMap[p.id] || p.baseUnit || convUnits[0] || 'PCS';
+                const hasQty = Number(qtyMap[p.id] || 0) > 0;
+                const priceValue =
+                  priceMap[p.id] !== undefined
+                    ? priceMap[p.id]
+                    : String(p.purchasePrice ?? 0);
+                const expiryValue = expiryMap[p.id] ?? p.expiryDate ?? today;
+
+                return (
+                  <tr
+                    key={p.id}
+                    className={`transition-colors ${
+                      hasQty ? 'bg-[#e7f4ea]' : 'bg-transparent hover:bg-[#e9ecef]/60'
+                    }`}
+                  >
+                    <td className="px-2 py-2.5 font-mono-num text-[11.5px] text-[#3c4043] whitespace-nowrap">
+                      {itemNo}
+                    </td>
+                    <td className="px-2 py-2.5 text-[11.5px] text-[#3c4043] leading-snug max-w-[115px]">
+                      {p.category || 'General'}
+                    </td>
+                    <td className="px-2 py-2.5 text-[12px] text-[#202124] leading-snug">
+                      {p.nameEn}
+                    </td>
+                    <td className="px-2 py-2.5 text-[11.5px] text-[#3c4043] leading-snug">
+                      {p.nameBn || '—'}
+                    </td>
+                    <td className="px-2 py-2.5 text-[11.5px] text-[#3c4043] font-mono-num whitespace-nowrap">
+                      {packSize}
+                    </td>
+                    <td className="px-2 py-2.5 whitespace-nowrap">
+                      {convUnits.length > 1 ? (
+                        <select
+                          value={chosenUom}
+                          onChange={(e) =>
+                            setUomMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                          }
+                          aria-label={`UOM for ${p.nameEn}`}
+                          className="px-1 py-0.5 text-[11.5px] border border-transparent hover:border-[#b0b5bc] rounded-[2px] bg-transparent text-[#202124] focus:outline-none focus:border-[#153E75] focus:bg-white cursor-pointer"
+                        >
+                          {convUnits.map((u) => (
+                            <option key={u} value={u}>
+                              {u}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="text-[11.5px] text-[#202124]">{chosenUom}</span>
+                      )}
+                    </td>
+                    <td className="px-2 py-2.5">
+                      <input
+                        type="number"
+                        min={0}
+                        step="any"
+                        value={qtyMap[p.id] ?? ''}
+                        placeholder="0"
+                        aria-label={`Qty Requested for ${p.nameEn}`}
+                        onChange={(e) =>
+                          setQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                        className={
+                          isCashMode
+                            ? `w-[82px] h-[34px] px-2 text-[12px] font-mono-num bg-transparent border rounded-[1px] focus:outline-none focus:bg-white focus:border-[#153E75] ${
+                                hasQty
+                                  ? 'border-emerald-700 font-semibold text-emerald-950 bg-white'
+                                  : 'border-[#6f7782] text-[#202124] placeholder:text-[#202124]'
+                              }`
+                            : `w-[88px] h-[34px] px-2 text-[12px] text-center font-mono-num bg-transparent border rounded-[2px] focus:outline-none focus:bg-white focus:border-[#153E75] ${
+                                hasQty
+                                  ? 'border-emerald-700 font-semibold text-emerald-950 bg-white'
+                                  : 'border-[#b8bec8] text-[#202124] placeholder:text-[#202124]'
+                              }`
+                        }
+                      />
+                    </td>
+                    {isCashMode && (
+                      <>
+                        <td className="px-2 py-2.5">
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={priceValue}
+                            aria-label={`Price for ${p.nameEn}`}
+                            onChange={(e) =>
+                              setPriceMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className="w-[62px] h-[28px] px-1.5 text-[11.5px] font-mono-num bg-[#F2C900] border border-[#8A7200] rounded-[1px] text-[#1a1a1a] focus:outline-none focus:ring-1 focus:ring-[#202124]"
+                          />
+                        </td>
+                        <td className="px-2 py-2.5">
+                          <input
+                            type="date"
+                            value={expiryValue}
+                            aria-label={`Expiry Date for ${p.nameEn}`}
+                            onChange={(e) =>
+                              setExpiryMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className="w-[120px] h-[28px] px-1.5 text-[11px] font-mono-num bg-transparent border border-[#b0b5bc] rounded-[1px] text-[#202124] focus:outline-none focus:bg-white focus:border-[#153E75]"
+                          />
+                        </td>
+                      </>
+                    )}
+                    <td className="px-2 py-2.5">
+                      <input
+                        type="text"
+                        value={remarkMap[p.id] ?? ''}
+                        placeholder={isCashMode ? '' : ''}
+                        aria-label={`Remarks for ${p.nameEn}`}
+                        onChange={(e) =>
+                          setRemarkMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                        }
+                        className={
+                          isCashMode
+                            ? 'w-full min-w-[90px] max-w-[140px] h-[28px] px-2 text-[11.5px] bg-transparent border border-[#b0b5bc] rounded-[1px] text-[#202124] focus:outline-none focus:bg-white focus:border-[#153E75]'
+                            : 'w-full min-w-[140px] h-[34px] px-2 text-[12px] bg-transparent border border-[#b8bec8] rounded-[2px] text-[#202124] focus:outline-none focus:bg-white focus:border-[#153E75]'
+                        }
+                      />
+                    </td>
+                  </tr>
+                );
+              })
             )}
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={onBack} className="erp-btn-secondary">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy || cashEntries.length === 0}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-md bg-[#15803D] hover:bg-[#166534] text-white disabled:opacity-50 transition-colors whitespace-nowrap"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span>
-                {busy
+          </tbody>
+        </table>
+      </div>
+
+      {/* Clean Sticky Bottom Submit Bar */}
+      <div className="sticky bottom-0 mt-4 pt-3 pb-1 border-t border-[#d4d8df] bg-[#f2f2f2] flex flex-wrap items-center justify-between gap-3">
+        <div className="text-[12px] text-[#4b5563] font-mono-num">
+          {cashEntries.length > 0 ? (
+            <span>
+              <strong className="text-[#202124]">{cashEntries.length}</strong>{' '}
+              {isCashMode
+                ? language === 'bn'
+                  ? `টি পণ্য রিসিভ হবে · অটো PRN: ${nextAutoPrnPreview} · মোট:`
+                  : `item(s) · Auto PRN: ${nextAutoPrnPreview} · Total:`
+                : language === 'bn'
+                  ? 'টি পণ্য রিকুইজিশনে · আনুমানিক মোট:'
+                  : 'item(s) · Est. Total:'}{' '}
+              <strong className="text-[#0F3C78]">{formatBDT(estimatedTotal, language)}</strong>
+            </span>
+          ) : (
+            <span>
+              {isCashMode
+                ? language === 'bn'
+                  ? `অটো PRN: ${nextAutoPrnPreview} — রিসিভ করলে আইটেম POS Sell list, Inventory ও সকল লিস্টে চলে যাবে।`
+                  : `Auto PRN: ${nextAutoPrnPreview} — Received items sync immediately to POS Sell list, Inventory & all lists.`
+                : language === 'bn'
+                  ? 'প্রয়োজনীয় পণ্যের ঘরে Qty Requested লিখে সাবমিট করুন।'
+                  : 'Enter Qty Requested on the items you need, then submit.'}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="h-[36px] px-4 text-[12px] font-medium rounded-[3px] border border-[#b0b5bc] bg-white text-[#202124] hover:bg-slate-50 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy || cashEntries.length === 0}
+            className={`inline-flex items-center gap-1.5 h-[36px] px-4 text-[12px] font-semibold rounded-[3px] text-white disabled:opacity-50 transition-colors whitespace-nowrap ${
+              isCashMode
+                ? 'bg-[#15803D] hover:bg-[#166534]'
+                : 'bg-[#0F3C78] hover:bg-[#0B2D5C]'
+            }`}
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>
+              {busy
+                ? language === 'bn'
+                  ? 'সংরক্ষণ হচ্ছে...'
+                  : 'Saving...'
+                : isCashMode
                   ? language === 'bn'
-                    ? 'সংরক্ষণ হচ্ছে...'
-                    : 'Saving...'
-                  : isCashMode
-                    ? language === 'bn'
-                      ? 'রিসিভ ও PRN তৈরি করুন'
-                      : 'Receive & Generate PRN'
-                    : language === 'bn'
-                      ? 'PRN সাবমিট করুন'
-                      : 'Submit Purchase Requisition'}
-              </span>
-            </button>
-          </div>
+                    ? 'রিসিভ ও PRN তৈরি করুন'
+                    : 'Receive & Generate PRN'
+                  : language === 'bn'
+                    ? 'সাবমিট করুন'
+                    : 'Submit Purchase Requisition'}
+            </span>
+          </button>
         </div>
       </div>
     </form>

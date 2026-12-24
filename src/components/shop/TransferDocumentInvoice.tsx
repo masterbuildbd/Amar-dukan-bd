@@ -8,11 +8,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { formatDDMMYYYY, getPackingSizeLabel } from '../../lib/erpViews';
 import { exportRowsToExcel } from '../../lib/exportUtils';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { encryptInvoiceQrPayload } from '../../lib/invoiceCrypto';
 import { amountToInvoiceWords } from '../../lib/invoiceFormatting';
-import { LocationTransfer, Shop } from '../../types';
+import { LocationTransfer, Product, Shop } from '../../types';
 import { InvoiceQrBlock } from './InvoiceQrBlock';
 
 export type TransferInvoiceCopy = 'sender' | 'receiver';
@@ -20,6 +21,7 @@ export type TransferInvoiceCopy = 'sender' | 'receiver';
 export interface TransferDocumentInvoiceProps {
   transfer: LocationTransfer;
   shop: Shop;
+  products?: Product[];
   initialCopy?: TransferInvoiceCopy;
   initialLang: 'en' | 'bn';
   onClose: () => void;
@@ -28,11 +30,13 @@ export interface TransferDocumentInvoiceProps {
 export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = ({
   transfer,
   shop,
+  products = [],
   initialCopy = 'sender',
   initialLang,
   onClose,
 }) => {
   const [copyMode, setCopyMode] = useState<TransferInvoiceCopy>(initialCopy);
+  const [viewFormat, setViewFormat] = useState<'preview' | 'invoice'>('preview');
   const [lang, setLang] = useState<'en' | 'bn'>(initialLang);
   const [template, setTemplate] = useState<'modern' | 'classic' | 'thermal'>(
     shop.invoiceTemplate === 'thermal' ? 'thermal' : shop.invoiceTemplate || 'modern'
@@ -142,17 +146,56 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
   const shopInitial = (shop.name || 'D').trim().charAt(0).toUpperCase();
   const totalInWords = amountToInvoiceWords(transfer.totalValue, lang);
 
+  const rawNoDigits = (isSenderCopy ? transfer.transferNumber : transfer.receiverInvoiceNo)
+    .match(/\d+/g)
+    ?.join('');
+  const previewNo = rawNoDigits ? rawNoDigits.replace(/^0+/, '') || rawNoDigits : invoiceNo;
+  const previewTitle = isSenderCopy
+    ? `Transfer Outbound - No. ${previewNo} Preview`
+    : `Transfer Inbound - No. ${previewNo} Preview`;
+  const previewDate = formatDDMMYYYY(
+    isSenderCopy ? transfer.date : transfer.receivedDate || transfer.date
+  );
+  const productById = new Map(products.map((p) => [p.id, p]));
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:bg-white print:p-0">
       <div
-        className={`bg-white border border-slate-200 rounded-2xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-5 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
-          isThermal ? 'max-w-md' : 'max-w-[840px]'
+        className={`rounded-xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-4 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
+          viewFormat === 'preview'
+            ? 'bg-[#f1f3f5] border border-slate-300 max-w-[1100px]'
+            : `bg-white border border-slate-200 ${isThermal ? 'max-w-md' : 'max-w-[840px]'}`
         }`}
       >
         {/* Toolbar (hidden on print) */}
-        <div className="space-y-3 pb-4 border-b border-slate-200 no-print">
+        <div className="space-y-3 pb-3 border-b border-slate-300/80 no-print">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
+              <div className="erp-segmented">
+                <button
+                  type="button"
+                  onClick={() => setViewFormat('preview')}
+                  className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
+                    viewFormat === 'preview'
+                      ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewFormat('invoice')}
+                  className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
+                    viewFormat === 'invoice'
+                      ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Formal Invoice
+                </button>
+              </div>
+
               <div className="erp-segmented">
                 <button
                   type="button"
@@ -163,7 +206,7 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {lang === 'bn' ? 'প্রেরক ইনভয়েস (Sender)' : 'Sender Invoice'}
+                  {lang === 'bn' ? 'প্রেরক (Out)' : 'Outbound'}
                 </button>
                 <button
                   type="button"
@@ -174,95 +217,98 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {lang === 'bn' ? 'গ্রহণকারী ইনভয়েস (Receiver)' : 'Receiver Invoice'}
+                  {lang === 'bn' ? 'গ্রহণকারী (In)' : 'Inbound'}
                 </button>
               </div>
 
-              <div className="erp-segmented">
-                {(['modern', 'classic', 'thermal'] as const).map((tpl) => (
-                  <button
-                    key={tpl}
-                    type="button"
-                    onClick={() => setTemplate(tpl)}
-                    className={`px-2.5 py-1 text-xs rounded-md capitalize whitespace-nowrap transition-colors ${
-                      template === tpl
-                        ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {tpl === 'thermal' ? '80mm Thermal' : tpl}
-                  </button>
-                ))}
-              </div>
+              {viewFormat === 'invoice' && (
+                <>
+                  <div className="erp-segmented">
+                    {(['modern', 'classic', 'thermal'] as const).map((tpl) => (
+                      <button
+                        key={tpl}
+                        type="button"
+                        onClick={() => setTemplate(tpl)}
+                        className={`px-2.5 py-1 text-xs rounded-md capitalize whitespace-nowrap transition-colors ${
+                          template === tpl
+                            ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {tpl === 'thermal' ? '80mm Thermal' : tpl}
+                      </button>
+                    ))}
+                  </div>
 
-              <div className="erp-segmented">
-                <button
-                  type="button"
-                  onClick={() => setLang('en')}
-                  className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap ${
-                    lang === 'en' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLang('bn')}
-                  className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap ${
-                    lang === 'bn' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
-                  }`}
-                >
-                  বাংলা
-                </button>
-              </div>
+                  <div className="erp-segmented">
+                    <button
+                      type="button"
+                      onClick={() => setLang('en')}
+                      className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap ${
+                        lang === 'en' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
+                      }`}
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLang('bn')}
+                      className={`px-2.5 py-1 text-xs rounded-md whitespace-nowrap ${
+                        lang === 'bn' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-slate-600'
+                      }`}
+                    >
+                      বাংলা
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2">
-                <input
-                  type="checkbox"
-                  checked={showPricing}
-                  onChange={(e) => setShowPricing(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                <span>{lang === 'bn' ? 'মূল্য দেখান' : 'Show Value'}</span>
-              </label>
+              {viewFormat === 'invoice' && (
+                <>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2">
+                    <input
+                      type="checkbox"
+                      checked={showPricing}
+                      onChange={(e) => setShowPricing(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>{lang === 'bn' ? 'মূল্য দেখান' : 'Show Value'}</span>
+                  </label>
 
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2">
-                <input
-                  type="checkbox"
-                  checked={showQr}
-                  onChange={(e) => setShowQr(e.target.checked)}
-                  className="rounded border-slate-300"
-                />
-                <span>QR</span>
-              </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2">
+                    <input
+                      type="checkbox"
+                      checked={showQr}
+                      onChange={(e) => setShowQr(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>QR</span>
+                  </label>
 
-              <button type="button" onClick={handleExportExcel} className="erp-btn-secondary py-1.5 px-3">
+                  <a
+                    href={`https://wa.me/?text=${shareSummary}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg hover:bg-emerald-100 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </a>
+                </>
+              )}
+
+              <button type="button" onClick={handleExportExcel} className="erp-btn-secondary py-1.5 px-3 bg-white">
                 <Download className="w-3.5 h-3.5" />
                 <span>Excel</span>
-              </button>
-
-              <a
-                href={`https://wa.me/?text=${shareSummary}`}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1.5 text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg hover:bg-emerald-100 inline-flex items-center gap-1.5 whitespace-nowrap"
-              >
-                <Share2 className="w-3.5 h-3.5" />
-                <span>WhatsApp</span>
-              </a>
-
-              <button type="button" onClick={() => window.print()} className="erp-btn-dark py-1.5 px-3.5">
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print / PDF</span>
               </button>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1.5 text-slate-500 border border-slate-200 rounded-lg hover:bg-slate-50"
-                aria-label="Close transfer invoice"
+                className="p-1.5 text-slate-600 bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                aria-label="Close transfer preview"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -270,8 +316,146 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
           </div>
         </div>
 
-        {/* Printable Invoice Body */}
-        {isThermal ? (
+        {/* Exact Screenshot-Matched Preview Mode */}
+        {viewFormat === 'preview' ? (
+          <div className="space-y-4">
+            <h2 className="text-[20px] font-bold text-[#1f2937] tracking-tight">
+              {previewTitle}
+            </h2>
+
+            {/* 2-Column Metadata Header Table */}
+            <div className="overflow-x-auto max-w-[780px] border border-[#b8c2cc] bg-white">
+              <table className="w-full border-collapse text-[12px] text-[#1f2937]">
+                <tbody>
+                  <tr className="bg-[#eef1f4]">
+                    <th className="border border-[#c5ced6] px-3 py-1.5 text-left font-bold w-[36%]">
+                      Department Name
+                    </th>
+                    <td className="border border-[#c5ced6] px-3 py-1.5 text-left">
+                      Operation
+                    </td>
+                  </tr>
+                  <tr className="bg-white">
+                    <th className="border border-[#c5ced6] px-3 py-1.5 text-left font-bold">
+                      Location Name
+                    </th>
+                    <td className="border border-[#c5ced6] px-3 py-1.5 text-left font-medium">
+                      {transfer.fromLocation} =&gt; {transfer.toLocation}
+                    </td>
+                  </tr>
+                  <tr className="bg-[#eef1f4]">
+                    <th className="border border-[#c5ced6] px-3 py-1.5 text-left font-bold">
+                      Date
+                    </th>
+                    <td className="border border-[#c5ced6] px-3 py-1.5 text-left font-mono-num">
+                      {previewDate}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* 8-Column Preview Items Table */}
+            <div className="overflow-x-auto border border-[#b8c2cc] bg-white">
+              <table className="w-full min-w-[720px] table-fixed border-collapse text-[11.5px] leading-tight text-[#1f2937]">
+                <thead>
+                  <tr className="bg-[#eef1f4]">
+                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[4%]">#</th>
+                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[15%]">
+                      Category Name
+                    </th>
+                    <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center w-[24%]">
+                      Item Name
+                    </th>
+                    <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center w-[21%]">
+                      Item Name (Other Lang.)
+                    </th>
+                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[10%]">
+                      Brand Name
+                    </th>
+                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[10%]">
+                      Packing Size
+                    </th>
+                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[8%]">
+                      UOM
+                    </th>
+                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[8%]">
+                      Qty
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transfer.items.map((item, idx) => {
+                    const prod = productById.get(item.productId);
+                    const categoryName = item.categoryName || prod?.category || 'General';
+                    const itemName = item.productNameEn || prod?.nameEn || '—';
+                    const itemNameOther = item.productNameBn || prod?.nameBn || '';
+                    const brandName = item.brandName || prod?.brand || 'N/A';
+                    const packingSize =
+                      item.packingSize || (prod ? getPackingSizeLabel(prod) : `1 ${item.unit}`);
+                    const qtyVal = isSenderCopy
+                      ? item.sentQty
+                      : item.receivedQty > 0
+                        ? item.receivedQty
+                        : item.sentQty;
+
+                    return (
+                      <tr
+                        key={`${item.productId}-${idx}`}
+                        className={idx % 2 === 1 ? 'bg-[#f4f6f8]' : 'bg-white'}
+                      >
+                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center font-mono-num">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
+                          {categoryName}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center break-words">
+                          {itemName}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center break-words">
+                          {itemNameOther}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
+                          {brandName}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
+                          {packingSize}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
+                          {item.unit}
+                        </td>
+                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center font-mono-num">
+                          {Number(Number(qtyVal).toFixed(4))}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Bottom-Left PRINT & EXIT Buttons */}
+            <div className="flex flex-wrap items-center gap-2 pt-1 no-print">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-bold uppercase tracking-wide rounded-sm bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>PRINT</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-bold uppercase tracking-wide rounded-sm bg-[#8B2635] hover:bg-[#701e2b] text-white transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                <span>EXIT</span>
+              </button>
+            </div>
+          </div>
+        ) : isThermal ? (
           <div className="max-w-[340px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 p-4 print:border-none print:p-0">
             <div className="text-center space-y-0.5 border-b border-dashed border-slate-400 pb-2.5">
               <div className="text-sm font-bold">{shop.name}</div>
