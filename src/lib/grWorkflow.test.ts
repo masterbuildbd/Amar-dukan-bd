@@ -3,11 +3,16 @@ import test from 'node:test';
 import { Purchase, Product } from '../types';
 import {
   buildGrnLineDrafts,
+  deriveGrItemReceiptId,
+  formatGrDetailNo,
+  formatGrnDateTime,
+  formatGrnUomLabel,
   formatPoDisplayNo,
   formatPoTableNo,
   formatSupplierCode,
   getDeliveryHoursTone,
   getEligibleSourceDocsForGr,
+  getGrnQcStatusLabel,
   getGrSourceStatusLabel,
   getItemRemainingQty,
   isGrnDashboardRowOpen,
@@ -173,4 +178,23 @@ test('getDeliveryHoursTone classifies instant, normal, and delayed receipt times
   assert.equal(getDeliveryHoursTone(0), 'instant');
   assert.equal(getDeliveryHoursTone(48), 'normal');
   assert.equal(getDeliveryHoursTone(422), 'delayed');
+});
+
+test('GRN detail formatters match the Goods Receipt Note Detail screen format', () => {
+  assert.equal(formatGrDetailNo('GRN 019601'), '019601');
+  assert.equal(formatGrDetailNo('GRN-12'), '000012');
+  assert.equal(formatGrDetailNo(undefined), '—');
+  assert.equal(formatGrnDateTime('2026-12-27'), '12/27/2026 12:00 AM');
+  assert.equal(formatGrnDateTime('27/12/2026'), '12/27/2026 12:00 AM');
+  assert.equal(formatGrnDateTime(''), '');
+  assert.equal(formatGrnUomLabel('pcs'), 'Piece');
+  assert.equal(formatGrnUomLabel('BAG'), 'Bag');
+  assert.equal(formatGrnUomLabel('KG'), 'Kg');
+  assert.equal(getGrnQcStatusLabel({ quarantine: false }), 'Released');
+  assert.equal(getGrnQcStatusLabel({ quarantine: true }), 'Quarantine');
+
+  const id0 = deriveGrItemReceiptId('GRN 019601', 0);
+  const id1 = deriveGrItemReceiptId('GRN 019601', 1);
+  assert.equal(id0.length, 5);
+  assert.equal(Number(id1) - Number(id0), 1);
 });

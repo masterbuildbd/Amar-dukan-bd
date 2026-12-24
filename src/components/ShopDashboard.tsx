@@ -41,6 +41,7 @@ import { LocationTransfersPanel } from './shop/LocationTransfersPanel';
 import { PosAndInvoices } from './shop/PosAndInvoices';
 import { ProductsAndInventory } from './shop/ProductsAndInventory';
 import { PurchasesAndSuppliers } from './shop/PurchasesAndSuppliers';
+import { LogoutConfirmModal } from './LogoutConfirmModal';
 import { ShopOverview } from './shop/ShopOverview';
 
 export const ShopDashboard: React.FC = () => {
@@ -58,6 +59,7 @@ export const ShopDashboard: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
   const [seedingDemo, setSeedingDemo] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const autoSeededShopRef = useRef<string | null>(null);
 
   const navItems: {
@@ -508,41 +510,6 @@ export const ShopDashboard: React.FC = () => {
             })
           )}
         </nav>
-
-        {/* User Profile & Actions Footer */}
-        <div className="p-3 border-t border-slate-200/80 space-y-2 shrink-0 bg-slate-50/70">
-          <div className="p-2 rounded-xl bg-white border border-slate-200/80 flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-600 to-teal-700 text-white font-display font-bold text-xs flex items-center justify-center shrink-0">
-              {(session.actorName || 'U').slice(0, 1).toUpperCase()}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-slate-900 truncate">{session.actorName}</div>
-              <div className="text-[10px] text-slate-500 truncate">
-                {session.role} · <span className="font-mono text-slate-500">{session.actorUsername}</span>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setSession(null);
-            }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white hover:border-rose-600 rounded-xl transition-all whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>{t(language, 'logout')}</span>
-          </button>
-          {firebaseUser && (
-            <button
-              type="button"
-              onClick={() => disconnectAccount()}
-              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-            >
-              Switch Google Account
-            </button>
-          )}
-        </div>
       </aside>
 
       {/* Main Workspace */}
@@ -639,7 +606,7 @@ export const ShopDashboard: React.FC = () => {
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                setSession(null);
+                setShowLogoutConfirm(true);
               }}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
               title={t(language, 'logout')}
@@ -694,7 +661,7 @@ export const ShopDashboard: React.FC = () => {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              setSession(null);
+              setShowLogoutConfirm(true);
             }}
             className="flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
           >
@@ -703,6 +670,26 @@ export const ShopDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <LogoutConfirmModal
+        open={showLogoutConfirm}
+        language={language}
+        actorName={session.actorName}
+        actorRole={session.role}
+        actorUsername={session.actorUsername}
+        contextLabel={shop.name}
+        showSwitchGoogle={Boolean(firebaseUser)}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => {
+          setShowLogoutConfirm(false);
+          setMobileMenuOpen(false);
+          setSession(null);
+        }}
+        onSwitchGoogle={() => {
+          setShowLogoutConfirm(false);
+          disconnectAccount();
+        }}
+      />
     </div>
   );
 };

@@ -74,6 +74,7 @@ import { DeveloperProductControl } from './developer/DeveloperProductControl';
 import { DeveloperPurchaseRequests } from './developer/DeveloperPurchaseRequests';
 import { PlatformManagersPanel } from './developer/PlatformManagersPanel';
 import { ShopControlDrawer } from './developer/ShopControlDrawer';
+import { LogoutConfirmModal } from './LogoutConfirmModal';
 
 type DevTab =
   | 'overview'
@@ -111,6 +112,7 @@ export const DeveloperDashboard: React.FC = () => {
 
   const [tab, setTab] = useState<DevTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'suspended'>('all');
   const [busy, setBusy] = useState(false);
@@ -899,33 +901,6 @@ export const DeveloperDashboard: React.FC = () => {
             );
           })}
         </nav>
-
-        <div className="p-3 border-t border-slate-200/80 space-y-2 shrink-0 bg-slate-50/70">
-          <div className="px-2.5 py-1.5 text-[11px] text-slate-500 flex items-center justify-between gap-2">
-            <span className="truncate font-medium text-slate-800">{session?.actorName}</span>
-            <span className="font-mono text-slate-500 shrink-0">{session?.actorUsername}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setSession(null);
-            }}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white hover:border-rose-600 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>{language === 'bn' ? 'লগআউট' : 'Logout'}</span>
-          </button>
-          {firebaseUser && (
-            <button
-              type="button"
-              onClick={() => disconnectAccount()}
-              className="w-full text-center px-3 py-1.5 text-[11px] font-medium text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors"
-            >
-              Switch Google Account
-            </button>
-          )}
-        </div>
       </aside>
 
       {/* Main Content */}
@@ -1001,7 +976,7 @@ export const DeveloperDashboard: React.FC = () => {
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
-                setSession(null);
+                setShowLogoutConfirm(true);
               }}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
               aria-label="Logout"
@@ -2261,7 +2236,7 @@ export const DeveloperDashboard: React.FC = () => {
             type="button"
             onClick={() => {
               setMobileMenuOpen(false);
-              setSession(null);
+              setShowLogoutConfirm(true);
             }}
             className="flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50"
           >
@@ -2661,6 +2636,26 @@ export const DeveloperDashboard: React.FC = () => {
           onClose={() => setControlShop(null)}
         />
       )}
+
+      <LogoutConfirmModal
+        open={showLogoutConfirm}
+        language={language}
+        actorName={session?.actorName}
+        actorRole={session?.role}
+        actorUsername={session?.actorUsername}
+        contextLabel={platformConfig?.platformName || 'DokanOS'}
+        showSwitchGoogle={Boolean(firebaseUser)}
+        onCancel={() => setShowLogoutConfirm(false)}
+        onConfirm={() => {
+          setShowLogoutConfirm(false);
+          setMobileMenuOpen(false);
+          setSession(null);
+        }}
+        onSwitchGoogle={() => {
+          setShowLogoutConfirm(false);
+          disconnectAccount();
+        }}
+      />
     </div>
   );
 };

@@ -43,7 +43,7 @@ import {
   Shop,
   Supplier,
 } from '../../types';
-import { CustomDocumentInvoice } from './CustomDocumentInvoice';
+import { GoodsReceiptDetailView } from './GoodsReceiptDetailView';
 import { GoodsReceiptNoteForm } from './GoodsReceiptNoteForm';
 import { GoodsReceiptPickerTable } from './GoodsReceiptPickerTable';
 
@@ -378,6 +378,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
       setSelectedSource(null);
       setViewMode('dashboard');
       setLastSavedDoc(created);
+      setPreviewDoc(created);
       setNotice(
         language === 'bn'
           ? `Goods Receipt (${grnRef}) সংরক্ষণ হয়েছে! স্টক ও Expiry Date আপডেট হয়েছে।`
@@ -900,14 +901,31 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
         </div>
       </div>
 
-      {previewDoc && (
-        <CustomDocumentInvoice
-          doc={previewDoc}
-          shop={shop}
-          initialLang={language}
-          onClose={() => setPreviewDoc(null)}
-        />
-      )}
+      {previewDoc && (() => {
+        const previewSource = previewDoc.sourceDocId
+          ? purchases.find((p) => p.id === previewDoc.sourceDocId)
+          : undefined;
+        const previewSupplier = suppliers.find((s) => s.id === previewDoc.supplierId);
+        const previewIsOpen = isGrnDashboardRowOpen(previewDoc, previewSource);
+        return (
+          <GoodsReceiptDetailView
+            doc={previewDoc}
+            sourceDoc={previewSource}
+            shop={shop}
+            products={products}
+            supplier={previewSupplier}
+            isOpen={previewIsOpen}
+            defaultLocation={warehouses[0]}
+            initialLang={language}
+            canReceive={canCreateGr}
+            onReceiveNow={(target) => {
+              setPreviewDoc(null);
+              openGrnFormForSource(target);
+            }}
+            onClose={() => setPreviewDoc(null)}
+          />
+        );
+      })()}
     </div>
   );
 };

@@ -218,3 +218,51 @@ export function getDeliveryHoursTone(hours: number): 'instant' | 'normal' | 'del
   if (hours >= 240) return 'delayed';
   return 'normal';
 }
+
+export function formatGrDetailNo(refNo: string | undefined): string {
+  const parts = splitGrNoParts(refNo);
+  if (!parts || !parts.number) return '—';
+  return /^\d+$/.test(parts.number) ? parts.number.padStart(6, '0') : parts.number;
+}
+
+export function formatGrnDateTime(isoDate: string | undefined): string {
+  const raw = (isoDate || '').trim();
+  if (!raw) return '';
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const [, yyyy, mm, dd] = match;
+    return `${mm}/${dd}/${yyyy} 12:00 AM`;
+  }
+  const slashMatch = raw.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (slashMatch) {
+    const [, dd, mm, yyyy] = slashMatch;
+    return `${mm}/${dd}/${yyyy} 12:00 AM`;
+  }
+  return raw;
+}
+
+export function formatGrnUomLabel(unit: string | undefined): string {
+  const cleaned = (unit || '').trim();
+  if (!cleaned) return 'Unit';
+  const lower = cleaned.toLowerCase();
+  if (lower === 'pcs' || lower === 'pc' || lower === 'piece' || lower === 'pieces') return 'Piece';
+  if (lower === 'kg' || lower === 'kgs') return 'Kg';
+  if (lower === 'g' || lower === 'gm') return 'Gram';
+  if (lower === 'l' || lower === 'ltr' || lower === 'liter') return 'Liter';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
+}
+
+export function deriveGrItemReceiptId(docRefOrId: string | undefined, index: number): string {
+  const cleaned = (docRefOrId || '').trim();
+  let hash = 0;
+  for (let i = 0; i < cleaned.length; i += 1) {
+    hash = (hash * 31 + cleaned.charCodeAt(i)) % 90000;
+  }
+  const base = 10000 + Math.abs(hash % 80000);
+  return String(base + index);
+}
+
+export function getGrnQcStatusLabel(item: Pick<PurchaseItem, 'quarantine'>): 'Released' | 'Quarantine' {
+  return item.quarantine ? 'Quarantine' : 'Released';
+}
+
