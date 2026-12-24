@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildPrApprovalTracking,
   computeGrnLeadTimeHours,
   computeGrnSummaryMetrics,
+  formatActionDateTime,
   formatDDMMYYYY,
+  formatPrDisplayNo,
   formatTransferDisplayNo,
   getPackingSizeLabel,
+  getPrApprovedQty,
   getPrnStatusTabBucket,
   isDateInRange,
 } from './erpViews';
@@ -71,4 +75,39 @@ test('getPackingSizeLabel derives readable pack size from unit conversions', () 
     getPackingSizeLabel({ baseUnit: 'PCS', unitConversions: { PCS: 1 } }),
     '1 PCS'
   );
+});
+
+test('PRN detail formatters and approval tracking behave cleanly', () => {
+  assert.equal(formatPrDisplayNo('DEMO001-PRN-0001'), 'PRN 000001');
+  assert.equal(formatPrDisplayNo('PRN 023422'), 'PRN 023422');
+  assert.equal(formatPrDisplayNo('PR-042'), 'PRN 000042');
+  assert.equal(formatPrDisplayNo(''), '—');
+  assert.match(formatActionDateTime('2026-12-24T17:24:32'), /12\/24\/2026 5:24:32 PM/);
+  assert.equal(formatActionDateTime(''), '—');
+
+  assert.equal(getPrApprovedQty('requisition', { qty: 5, orderedQty: 5 }), 0);
+  assert.equal(getPrApprovedQty('cancelled', { qty: 5, orderedQty: 5 }), 0);
+  assert.equal(getPrApprovedQty('approved', { qty: 5, orderedQty: 5 }), 5);
+
+  const createdOnly = buildPrApprovalTracking({
+    createdAt: '2026-12-24T17:24:32',
+    date: '2026-12-24',
+    requestedBy: 'Zaid Alvi',
+    status: 'requisition',
+  });
+  assert.equal(createdOnly.length, 1);
+  assert.equal(createdOnly[0].action, 'Created');
+  assert.equal(createdOnly[0].userName, 'Zaid Alvi');
+
+  const approvedRows = buildPrApprovalTracking({
+    createdAt: '2026-12-24T17:24:32',
+    date: '2026-12-24',
+    requestedBy: 'Zaid Alvi',
+    approvedBy: 'Developer Admin',
+    approvedAt: '2026-12-24T18:00:00',
+    status: 'approved',
+  });
+  assert.equal(approvedRows.length, 2);
+  assert.equal(approvedRows[1].action, 'Approved');
+  assert.equal(approvedRows[1].userName, 'Developer Admin');
 });

@@ -70,6 +70,7 @@ import {
   PrnStatusTab,
 } from '../../lib/erpViews';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
+import { PurchaseRequisitionDetailView } from './PurchaseRequisitionDetailView';
 import { PurchaseRequisitionNewPage } from './PurchaseRequisitionNewPage';
 
 export interface PurchasesOverrideShopData {
@@ -3439,16 +3440,27 @@ export const PurchasesAndSuppliers: React.FC<{
         </div>
       )}
 
-      {/* CUSTOM WORKFLOW INVOICE / CHALLAN MODAL */}
-      {previewDoc && (
-        <CustomDocumentInvoice
-          doc={previewDoc}
-          shop={shop}
-          supplier={suppliers.find((s) => s.id === previewDoc.supplierId)}
-          initialLang={language}
-          onClose={() => setPreviewDoc(null)}
-        />
-      )}
+      {/* CUSTOM WORKFLOW INVOICE / PURCHASE REQUISITION DETAIL MODAL */}
+      {previewDoc &&
+        (previewDoc.type === 'PR' || previewDoc.type === 'PR_CASH' ? (
+          <PurchaseRequisitionDetailView
+            doc={previewDoc}
+            shop={shop}
+            products={products}
+            supplier={suppliers.find((s) => s.id === previewDoc.supplierId)}
+            defaultLocation={warehouses[0]}
+            initialLang={language}
+            onClose={() => setPreviewDoc(null)}
+          />
+        ) : (
+          <CustomDocumentInvoice
+            doc={previewDoc}
+            shop={shop}
+            supplier={suppliers.find((s) => s.id === previewDoc.supplierId)}
+            initialLang={language}
+            onClose={() => setPreviewDoc(null)}
+          />
+        ))}
     </div>
   );
 };

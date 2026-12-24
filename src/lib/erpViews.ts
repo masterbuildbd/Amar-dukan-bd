@@ -1,4 +1,4 @@
-import { Product, PurchaseDocumentStatus } from '../types';
+import { Product, Purchase, PurchaseDocumentStatus, PurchaseItem } from '../types';
 
 export function formatDDMMYYYY(isoDate?: string): string {
   if (!isoDate) return '—';
@@ -121,3 +121,93 @@ export function getPackingSizeLabel(product: Pick<Product, 'baseUnit' | 'unitCon
   }
   return `1 ${product.baseUnit || 'unit'}`;
 }
+
+export function formatPrDisplayNo(refNo: string | undefined): string {
+  const cleaned = (refNo || '').trim();
+  if (!cleaned) return '—';
+  if (/^PRN\s+\d+$/i.test(cleaned)) return cleaned.toUpperCase();
+  const digits = cleaned.match(/(\d{3,})$/);
+  if (digits && /PRN?|REQ/i.test(cleaned)) {
+    return `PRN ${digits[1].padStart(6, '0')}`;
+  }
+  return cleaned;
+}
+
+export function formatActionDateTime(isoDateTime: string | undefined): string {
+  const raw = (isoDateTime || '').trim();
+  if (!raw) return '—';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  const mm = parsed.getMonth() + 1;
+  const dd = parsed.getDate();
+  const yyyy = parsed.getFullYear();
+  let hours = parsed.getHours();
+  const mins = String(parsed.getMinutes()).padStart(2, '0');
+  const secs = String(parsed.getSeconds()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12 || 12;
+  return `${mm}/${dd}/${yyyy} ${hours}:${mins}:${secs} ${ampm}`;
+}
+
+export function getPrApprovedQty(
+  docStatus: PurchaseDocumentStatus,
+  item: Pick<PurchaseItem, 'orderedQty' | 'qty' | 'receivedQty'>
+): number {
+  if (docStatus === 'requisition' || docStatus === 'cancelled') return 0;
+  return item.orderedQty ?? item.qty ?? 0;
+}
+
+export interface PrApprovalTrackingRow {
+  idx: number;
+  dateTime: string;
+  action: string;
+  userName: string;
+}
+
+export function buildPrApprovalTracking(doc: Pick<
+  Purchase,
+  'createdAt' | 'date' | 'requestedBy' | 'approvedBy' | 'approvedAt' | 'receivedBy' | 'updatedAt' | 'status'
+>): PrApprovalTrackingRow[] {
+  const rows: PrApprovalTrackingRow[] = [];
+  rows.push({
+    idx: 1,
+    dateTime: formatActionDateTime(doc.createdAt || doc.date),
+    action: 'Created',
+    userName: (doc.requestedBy || '').trim() || 'Shop User',
+  });
+
+  if (doc.approvedAt || doc.approvedBy) {
+    rows.push({
+      idx: rows.length + 1,
+      dateTime: formatActionDateTime(doc.approvedAt || doc.updatedAt || doc.createdAt),
+      action: doc.status === 'cancelled' ? 'Cancelled' : 'Approved',
+      userName: (doc.approvedBy || '').trim() || 'Developer',
+    });
+  } else if (doc.status === 'approved' || doc.status === 'converted_to_po') {
+    rows.push({
+      idx: rows.length + 1,
+      dateTime: formatActionDateTime(doc.updatedAt || doc.createdAt),
+      action: doc.status === 'converted_to_po' ? 'Converted to PO' : 'Approved',
+      userName: 'Developer',
+    });
+  }
+
+  if (doc.status === 'received' && doc.receivedBy) {
+    rows.push({
+      idx: rows.length + 1,
+      dateTime: formatActionDateTime(doc.updatedAt || doc.createdAt),
+      action: 'Received',
+      userName: doc.receivedBy.trim(),
+    });
+  } else if (doc.status === 'cancelled' && !doc.approvedAt && !doc.approvedBy) {
+    rows.push({
+      idx: rows.length + 1,
+      dateTime: formatActionDateTime(doc.updatedAt || doc.createdAt),
+      action: 'Cancelled',
+      userName: (doc.requestedBy || '').trim() || 'User',
+    });
+  }
+
+  return rows;
+}
+
