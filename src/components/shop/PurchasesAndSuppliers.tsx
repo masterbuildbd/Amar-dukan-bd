@@ -1218,11 +1218,19 @@ export const PurchasesAndSuppliers: React.FC<{
         onCreated={async (created) => {
           setPrnNewMode(null);
           await syncWorkspace();
-          setNotice(
-            language === 'bn'
-              ? `রিকুইজিশন ${created.referenceNo} সফলভাবে সাবমিট হয়েছে।`
-              : `Purchase Requisition ${created.referenceNo} submitted successfully.`
-          );
+          if (created.type === 'PR_CASH' && created.status === 'received') {
+            setNotice(
+              language === 'bn'
+                ? `ক্যাশ পারচেজ রিসিভ সম্পন্ন! অটো PRN: ${created.referenceNo}${created.challanNo ? ` · ইনভয়েস: ${created.challanNo}` : ''} — আইটেমগুলো Sell (POS), Inventory ও সকল লিস্টে আপডেট হয়েছে।`
+                : `Cash Purchase received! Auto PRN: ${created.referenceNo}${created.challanNo ? ` · Invoice No.: ${created.challanNo}` : ''} — items added to POS Sell list, Inventory, Barcodes & all linked lists.`
+            );
+          } else {
+            setNotice(
+              language === 'bn'
+                ? `রিকুইজিশন ${created.referenceNo} সফলভাবে সাবমিট হয়েছে।`
+                : `Purchase Requisition ${created.referenceNo} submitted successfully.`
+            );
+          }
           if (openInvoiceAfterSave) {
             setPreviewDoc(created);
           }

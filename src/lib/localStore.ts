@@ -1,4 +1,8 @@
 import { hashPasswordOnServer } from './api';
+import {
+  ensureAllSellAndModuleAccess,
+  shouldCashPurchaseAffectStock,
+} from './cashPurchaseWorkflow';
 import { todayISO } from './i18n';
 import { encryptInvoiceQrPayload } from './invoiceCrypto';
 import { DEFAULT_ROLE_PERMISSIONS } from './permissions';
@@ -624,12 +628,13 @@ export function localExecutePurchaseTransaction(
   const scopedPayload = assertShopRecordMatchesTenant(shopId, purchasePayload);
   const purchaseId = makeLocalId('pur');
   const t = scopedPayload.type;
+  const isCashReceived = shouldCashPurchaseAffectStock(t, scopedPayload.status);
   const normalizedItems = scopedPayload.items.map((item) =>
     t === 'PO' || t === 'PR' || t === 'PR_CASH'
       ? {
           ...item,
           orderedQty: item.orderedQty ?? item.qty,
-          receivedQty: item.receivedQty ?? 0,
+          receivedQty: isCashReceived ? item.receivedQty ?? item.qty : item.receivedQty ?? 0,
           rejectedQty: item.rejectedQty ?? 0,
         }
       : item
@@ -642,19 +647,25 @@ export function localExecutePurchaseTransaction(
   localUpsertShopSubdoc(shopId, 'purchases', purchase);
 
   const isPending =
-    t === 'PO' ||
-    t === 'PR' ||
-    t === 'PR_CASH' ||
-    t === 'PENDING_PUTAWAY' ||
-    scopedPayload.status === 'pending_putaway' ||
-    scopedPayload.status === 'requisition' ||
-    scopedPayload.status === 'approved' ||
-    scopedPayload.status === 'ordered' ||
-    scopedPayload.status === 'partially_received' ||
-    scopedPayload.status === 'converted_to_po' ||
-    scopedPayload.status === 'cancelled';
+    !isCashReceived &&
+    (t === 'PO' ||
+      t === 'PR' ||
+      t === 'PR_CASH' ||
+      t === 'PENDING_PUTAWAY' ||
+      scopedPayload.status === 'pending_putaway' ||
+      scopedPayload.status === 'requisition' ||
+      scopedPayload.status === 'approved' ||
+      scopedPayload.status === 'ordered' ||
+      scopedPayload.status === 'partially_received' ||
+      scopedPayload.status === 'converted_to_po' ||
+      scopedPayload.status === 'cancelled');
   const isInbound =
-    !isPending && (t === 'PURCHASE' || t === 'GRN' || t === 'RETURN_INWARD' || t === 'TRANSFER_INBOUND');
+    !isPending &&
+    (t === 'PURCHASE' ||
+      t === 'GRN' ||
+      t === 'RETURN_INWARD' ||
+      t === 'TRANSFER_INBOUND' ||
+      isCashReceived);
   const isOutbound =
     !isPending && (t === 'RETURN' || t === 'RETURN_OUTWARD' || t === 'TRANSFER_OUTBOUND');
   const affectsStock = isInbound || isOutbound;
@@ -666,7 +677,7 @@ export function localExecutePurchaseTransaction(
 
     if (affectsStock) {
       const targetLoc =
-        t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE'
+        t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE' || isCashReceived
           ? scopedPayload.warehouseTo || prod.warehouse || 'Main Store'
           : scopedPayload.warehouseFrom || prod.warehouse || 'Main Store';
       const stockState = isOutbound
@@ -674,7 +685,7 @@ export function localExecutePurchaseTransaction(
         : adjustLocationStockMap(prod, targetLoc, item.baseQty);
       const nextStock = stockState.currentStock;
       const nextWarehouse =
-        t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE'
+        t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE' || isCashReceived
           ? scopedPayload.warehouseTo || prod.warehouse
           : prod.warehouse;
 
@@ -686,9 +697,17 @@ export function localExecutePurchaseTransaction(
         returnedQty:
           t === 'RETURN_INWARD' ? (prod.returnedQty || 0) + item.baseQty : prod.returnedQty || 0,
         purchasePrice:
-          item.baseQty > 0 && (t === 'PURCHASE' || t === 'GRN') && item.unitPrice > 0
+          item.baseQty > 0 &&
+          (t === 'PURCHASE' || t === 'GRN' || isCashReceived) &&
+          item.unitPrice > 0
             ? Number((item.unitPrice / (item.baseQty / (item.qty || 1))).toFixed(2))
             : prod.purchasePrice,
+        ...(isCashReceived
+          ? {
+              allowedModules: ensureAllSellAndModuleAccess(prod.allowedModules),
+              ...(item.expiryDate ? { expiryDate: item.expiryDate } : {}),
+            }
+          : {}),
         updatedAt: new Date().toISOString(),
       });
     }
@@ -1678,6 +1697,82 @@ export async function localSeedIsolatedDemoShopData(
       status: 'received',
       date: yesterday,
       note: 'Opening stock received at Main Store',
+      createdAt: isoNow,
+    },
+    {
+      id: 'pur_2',
+      shopId,
+      referenceNo: 'GRN 000002',
+      linkedPoRef: 'PO-000002',
+      type: 'GRN',
+      supplierId: 'sup_2',
+      supplierName: 'Bengal Consumer Dist.',
+      department: 'Operation',
+      warehouseFrom: 'Supplier Delivery',
+      warehouseTo: 'Main Store',
+      challanNo: 'CH-DEMO-002',
+      items: [
+        {
+          productId: 'cat_mudi_dokan_md-102',
+          productName: 'Soybean Oil 1L',
+          qty: 24,
+          orderedQty: 24,
+          receivedQty: 24,
+          unit: 'PCS',
+          baseQty: 24,
+          unitPrice: 158,
+          total: 3792,
+        },
+      ],
+      subtotal: 3792,
+      discount: 0,
+      charges: 0,
+      totalAmount: 3792,
+      paidAmount: 3792,
+      dueAmount: 0,
+      paymentMethod: 'Cash',
+      status: 'received',
+      supplierServiceRating: 5,
+      date: yesterday,
+      note: 'Soybean oil shipment verified and received',
+      createdAt: isoNow,
+    },
+    {
+      id: 'pur_3',
+      shopId,
+      referenceNo: 'GRN 000003',
+      linkedPoRef: 'PO-000003',
+      type: 'GRN',
+      supplierId: 'sup_1',
+      supplierName: 'Padma Agro Traders',
+      department: 'Operation',
+      warehouseFrom: 'Supplier Delivery',
+      warehouseTo: 'Godown B',
+      challanNo: 'CH-DEMO-003',
+      items: [
+        {
+          productId: 'cat_mudi_dokan_md-101',
+          productName: 'Miniket Rice Premium (50 Kg)',
+          qty: 100,
+          orderedQty: 100,
+          receivedQty: 100,
+          unit: 'KG',
+          baseQty: 100,
+          unitPrice: 68,
+          total: 6800,
+        },
+      ],
+      subtotal: 6800,
+      discount: 0,
+      charges: 0,
+      totalAmount: 6800,
+      paidAmount: 5000,
+      dueAmount: 1800,
+      paymentMethod: 'Bank',
+      status: 'received',
+      supplierServiceRating: 4,
+      date: today,
+      note: 'Godown B restock batch received',
       createdAt: isoNow,
     },
   ];

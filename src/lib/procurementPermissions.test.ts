@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  canCreateGoodsReceipt,
   canManageProcurementDocType,
   getDocumentActionPermissions,
   isDeveloperPortal,
@@ -25,6 +26,15 @@ test('isDeveloperPortal detects developer session or explicit developerMode', ()
   assert.equal(isDeveloperPortal({ portal: 'shop' }, true), true);
   assert.equal(isDeveloperPortal({ portal: 'shop' }, false), false);
   assert.equal(isDeveloperPortal(null, false), false);
+});
+
+test('canCreateGoodsReceipt allows Developer and Shop Owner while keeping staff restricted', () => {
+  assert.equal(canCreateGoodsReceipt({ portal: 'developer', role: 'Developer' }, false), true);
+  assert.equal(canCreateGoodsReceipt({ portal: 'shop', role: 'Shop Owner' }, true), true);
+  assert.equal(canCreateGoodsReceipt({ portal: 'shop', role: 'Shop Owner' }, false), true);
+  assert.equal(canCreateGoodsReceipt({ portal: 'shop', role: 'Cashier' }, false), false);
+  assert.equal(canCreateGoodsReceipt({ portal: 'shop', role: 'Manager' }, false), false);
+  assert.equal(canCreateGoodsReceipt(null, false), false);
 });
 
 test('canManageProcurementDocType blocks PO, GRN, and Putaway creation for Shop Owners', () => {

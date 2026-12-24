@@ -30,6 +30,7 @@ import {
   validateGrnLines,
 } from '../../lib/grWorkflow';
 import { todayISO } from '../../lib/i18n';
+import { canCreateGoodsReceipt } from '../../lib/procurementPermissions';
 import { convertToBaseQty } from '../../lib/units';
 import { seedFullWorkflowDemoData } from '../../lib/workflowDemoSeed';
 import {
@@ -71,6 +72,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   const { activeShopData, session, language, refreshActiveShop } = useApp();
   const effectiveShopData = overrideShopData || activeShopData;
   const isDeveloper = Boolean(developerMode || session?.portal === 'developer');
+  const canCreateGr = canCreateGoodsReceipt(session, developerMode);
 
   const initialSourceDoc = useMemo(() => {
     if (!initialSelectedSourceId || !overrideShopData) return null;
@@ -78,10 +80,10 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   }, [initialSelectedSourceId, overrideShopData]);
 
   const [viewMode, setViewMode] = useState<GrViewMode>(
-    initialSourceDoc && isDeveloper ? 'form' : 'dashboard'
+    initialSourceDoc && canCreateGr ? 'form' : 'dashboard'
   );
   const [selectedSource, setSelectedSource] = useState<Purchase | null>(
-    initialSourceDoc && isDeveloper ? initialSourceDoc : null
+    initialSourceDoc && canCreateGr ? initialSourceDoc : null
   );
   const [previewDoc, setPreviewDoc] = useState<Purchase | null>(null);
   const [lastSavedDoc, setLastSavedDoc] = useState<Purchase | null>(null);
@@ -265,7 +267,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   };
 
   const openGrnFormForSource = (doc: Purchase) => {
-    if (!isDeveloper) return;
+    if (!canCreateGr) return;
     setLines(buildGrnLineDrafts(doc, products, todayISO()));
     setSupplierServiceRating(0);
     setChallanNo('');
@@ -281,7 +283,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
 
   const handleConfirmGrn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedSource || !isDeveloper) return;
+    if (!selectedSource || !canCreateGr) return;
 
     const validation = validateGrnLines(lines);
     if (!validation.valid) {
@@ -390,7 +392,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   };
 
   // SCREEN 3: NEW GOODS RECEIPT NOTE (matching Screenshots 3 & 4)
-  if (viewMode === 'form' && selectedSource && isDeveloper) {
+  if (viewMode === 'form' && selectedSource && canCreateGr) {
     const supplier = suppliers.find((s) => s.id === selectedSource.supplierId);
     return (
       <GoodsReceiptNoteForm
@@ -424,7 +426,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   }
 
   // SCREEN 2: CONFIRMED PO SELECTION TABLE (matching Screenshot 2)
-  if (viewMode === 'picker' && isDeveloper) {
+  if (viewMode === 'picker' && canCreateGr) {
     return (
       <div className="space-y-4">
         {errorNotice && (
@@ -466,17 +468,17 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
               <h1 className="text-xl font-display font-bold text-white leading-tight tracking-tight">
                 {language === 'bn' ? 'গুডস রিসিপ্ট (GRN)' : 'Goods Receipts GRN'}
               </h1>
-              {!isDeveloper && (
+              {!canCreateGr && (
                 <div className="text-[11px] text-slate-300 mt-0.5">
                   {language === 'bn'
-                    ? 'শপ ওনার ভিউ: শুধুমাত্র স্ট্যাটাস দেখা যাবে (রিসিভ অ্যাকশন ডেভেলপার পোর্টালে)।'
-                    : 'Read-only status view · GRN receiving actions are managed in the Developer Portal.'}
+                    ? 'ভিউ অনলি: শুধুমাত্র স্ট্যাটাস দেখা যাবে।'
+                    : 'Read-only status view · GRN creation is allowed for Shop Owner and Developer.'}
                 </div>
               )}
             </div>
           </div>
 
-          {queueRows.length === 0 && (
+          {queueRows.length === 0 && (isDeveloper || session.isDemo) && (
             <button
               type="button"
               onClick={handleLoadDemoData}
@@ -491,7 +493,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
 
         {/* Filter Toolbar matching Screenshot 1 */}
         <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap xl:flex-nowrap items-end gap-2 bg-white">
-          {isDeveloper ? (
+          {canCreateGr ? (
             <button
               type="button"
               onClick={() => {
@@ -770,17 +772,19 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
                           ? 'কোনো GRN রেকর্ড পাওয়া যায়নি।'
                           : 'No goods receipts match the current filters.'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={handleLoadDemoData}
-                        disabled={demoBusy}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
-                      >
-                        <Database className="w-3.5 h-3.5" />
-                        <span>
-                          {demoBusy ? 'Loading Demo POs...' : 'Load Demo POs to Test GRN'}
-                        </span>
-                      </button>
+                      {(isDeveloper || session.isDemo) && (
+                        <button
+                          type="button"
+                          onClick={handleLoadDemoData}
+                          disabled={demoBusy}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors"
+                        >
+                          <Database className="w-3.5 h-3.5" />
+                          <span>
+                            {demoBusy ? 'Loading Demo POs...' : 'Load Demo POs to Test GRN'}
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

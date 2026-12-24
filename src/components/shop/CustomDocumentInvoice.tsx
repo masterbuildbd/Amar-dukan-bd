@@ -696,7 +696,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                       </th>
                       {hasOrderQtyCols && (
                         <th className="py-2.5 px-3 font-semibold border-r border-slate-300 text-right">
-                          {lang === 'bn' ? 'গৃহীত / বাতিল' : 'Rcvd / Rej'}
+                          {lang === 'bn' ? 'গৃহীত / অর্ডার' : 'Rcvd / Ord'}
                         </th>
                       )}
                       <th className="py-2.5 px-3 font-semibold border-r border-slate-300 text-right">
@@ -841,7 +841,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-slate-900 print:border-none print:rounded-none">
             <div className="h-2 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-700" />
             <div className="p-5 sm:p-8 space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 pb-6 border-b border-slate-200">
+              <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-6 border-b border-slate-200">
                 <div className="flex items-start gap-3.5 min-w-0">
                   {shop.logoUrl ? (
                     <img
@@ -855,7 +855,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                       {shopInitial}
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-xl font-display font-bold tracking-tight text-slate-900 leading-tight">
                       {shop.name}
                     </h2>
@@ -870,8 +870,8 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                   </div>
                 </div>
 
-                <div className="text-right space-y-1">
-                  <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">
+                <div className="sm:text-right space-y-1 shrink-0 max-w-[280px]">
+                  <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-emerald-700 leading-snug">
                     {customTitle}
                   </div>
                   <div className="text-xl font-mono font-semibold text-slate-900">
@@ -982,7 +982,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                       </th>
                       {hasOrderQtyCols && (
                         <th className="py-3 px-3.5 font-semibold text-right">
-                          {lang === 'bn' ? 'গৃহীত / বাতিল' : 'Rcvd / Rej'}
+                          {lang === 'bn' ? 'গৃহীত / অর্ডার' : 'Rcvd / Ord'}
                         </th>
                       )}
                       <th className="py-3 px-3.5 font-semibold text-right">

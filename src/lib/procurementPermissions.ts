@@ -7,13 +7,21 @@ export function isDeveloperPortal(
   return Boolean(developerMode || session?.portal === 'developer');
 }
 
+export function canCreateGoodsReceipt(
+  session: Pick<AuthSession, 'portal' | 'role'> | null | undefined,
+  developerMode = false
+): boolean {
+  if (isDeveloperPortal(session, developerMode)) return true;
+  return session?.role === 'Shop Owner';
+}
+
 export function canManageProcurementDocType(
   docType: PurchaseDocumentType,
   isDeveloper: boolean
 ): boolean {
   if (isDeveloper) return true;
   // Shop Owners can submit PRNs, direct purchases, and warehouse transfers/returns,
-  // while PO creation, GRN receiving, and Putaway staging are Developer-only.
+  // while PO creation, GRN actions inside PO table, and Putaway staging stay Developer-only.
   return docType !== 'PO' && docType !== 'GRN' && docType !== 'PENDING_PUTAWAY';
 }
 

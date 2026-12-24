@@ -15,6 +15,10 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, isFirestorePermissionError, OperationType } from './firebase';
 import { hashPasswordOnServer } from './api';
+import {
+  ensureAllSellAndModuleAccess,
+  shouldCashPurchaseAffectStock,
+} from './cashPurchaseWorkflow';
 import { todayISO } from './i18n';
 import { encryptInvoiceQrPayload } from './invoiceCrypto';
 
@@ -789,30 +793,37 @@ export async function executePurchaseTransaction(
   const path = `shops/${shopId}/purchases/${purchaseId}`;
 
   const t = purchasePayload.type;
+  const isCashReceived = shouldCashPurchaseAffectStock(t, purchasePayload.status);
   const normalizedItems = purchasePayload.items.map((item) =>
     t === 'PO' || t === 'PR' || t === 'PR_CASH'
       ? {
           ...item,
           orderedQty: item.orderedQty ?? item.qty,
-          receivedQty: item.receivedQty ?? 0,
+          receivedQty: isCashReceived ? item.receivedQty ?? item.qty : item.receivedQty ?? 0,
           rejectedQty: item.rejectedQty ?? 0,
         }
       : item
   );
   const isPending =
-    t === 'PO' ||
-    t === 'PR' ||
-    t === 'PR_CASH' ||
-    t === 'PENDING_PUTAWAY' ||
-    purchasePayload.status === 'pending_putaway' ||
-    purchasePayload.status === 'requisition' ||
-    purchasePayload.status === 'approved' ||
-    purchasePayload.status === 'ordered' ||
-    purchasePayload.status === 'partially_received' ||
-    purchasePayload.status === 'converted_to_po' ||
-    purchasePayload.status === 'cancelled';
+    !isCashReceived &&
+    (t === 'PO' ||
+      t === 'PR' ||
+      t === 'PR_CASH' ||
+      t === 'PENDING_PUTAWAY' ||
+      purchasePayload.status === 'pending_putaway' ||
+      purchasePayload.status === 'requisition' ||
+      purchasePayload.status === 'approved' ||
+      purchasePayload.status === 'ordered' ||
+      purchasePayload.status === 'partially_received' ||
+      purchasePayload.status === 'converted_to_po' ||
+      purchasePayload.status === 'cancelled');
   const isInbound =
-    !isPending && (t === 'PURCHASE' || t === 'GRN' || t === 'RETURN_INWARD' || t === 'TRANSFER_INBOUND');
+    !isPending &&
+    (t === 'PURCHASE' ||
+      t === 'GRN' ||
+      t === 'RETURN_INWARD' ||
+      t === 'TRANSFER_INBOUND' ||
+      isCashReceived);
   const isOutbound =
     !isPending && (t === 'RETURN' || t === 'RETURN_OUTWARD' || t === 'TRANSFER_OUTBOUND');
   const affectsStock = isInbound || isOutbound;
@@ -841,7 +852,7 @@ export async function executePurchaseTransaction(
 
         if (affectsStock) {
           const targetLoc =
-            t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE'
+            t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE' || isCashReceived
               ? purchasePayload.warehouseTo || prod.warehouse || 'Main Store'
               : purchasePayload.warehouseFrom || prod.warehouse || 'Main Store';
           const stockState = isOutbound
@@ -849,22 +860,31 @@ export async function executePurchaseTransaction(
             : adjustLocationStockMap(prod, targetLoc, item.baseQty);
           const nextStock = stockState.currentStock;
           const nextWarehouse =
-            t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE'
+            t === 'TRANSFER_INBOUND' || t === 'GRN' || t === 'PURCHASE' || isCashReceived
               ? purchasePayload.warehouseTo || prod.warehouse
               : prod.warehouse;
 
-          tx.update(pSnap.ref, {
+          const updatePayload: Partial<Product> = {
             currentStock: nextStock,
             locationStocks: stockState.locationStocks,
             warehouse: nextWarehouse,
             returnedQty:
               t === 'RETURN_INWARD' ? (prod.returnedQty || 0) + item.baseQty : prod.returnedQty || 0,
             purchasePrice:
-              item.baseQty > 0 && (t === 'PURCHASE' || t === 'GRN') && item.unitPrice > 0
+              item.baseQty > 0 &&
+              (t === 'PURCHASE' || t === 'GRN' || isCashReceived) &&
+              item.unitPrice > 0
                 ? Number((item.unitPrice / (item.baseQty / (item.qty || 1))).toFixed(2))
                 : prod.purchasePrice,
             updatedAt: new Date().toISOString(),
-          });
+          };
+          if (isCashReceived) {
+            updatePayload.allowedModules = ensureAllSellAndModuleAccess(prod.allowedModules);
+            if (item.expiryDate) {
+              updatePayload.expiryDate = item.expiryDate;
+            }
+          }
+          tx.update(pSnap.ref, stripUndefined(updatePayload));
         }
 
         const invId = makeId('inv');
