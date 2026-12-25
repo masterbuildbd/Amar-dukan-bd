@@ -6,6 +6,23 @@ export interface PortalHistoryState {
   dokanosPortal: PortalHistoryKey;
   tab: string;
   isGuard?: boolean;
+  layerId?: string;
+}
+
+interface BackLayerEntry {
+  id: string;
+  onClose: () => void;
+}
+
+// Global LIFO stack of currently open overlays/forms/drawers/modals inside the active portal.
+const backLayerStack: BackLayerEntry[] = [];
+let activePortalRef: PortalHistoryKey | null = null;
+let activeTabValueRef = 'overview';
+let layerSeq = 0;
+
+function nextLayerId(): string {
+  layerSeq += 1;
+  return `layer_${layerSeq}`;
 }
 
 export function buildPortalHash(portal: PortalHistoryKey, tab: string): string {
@@ -50,19 +67,90 @@ export function readInitialPortalTab<T extends string>(
   return (parsed as T) || defaultTab;
 }
 
+/**
+ * Pure helper for unit testing step-by-step tab stack navigation.
+ */
+export function pushTabToStack(stack: readonly string[], tab: string, maxLen = 40): string[] {
+  if (stack.length > 0 && stack[stack.length - 1] === tab) {
+    return [...stack];
+  }
+  const next = [...stack, tab];
+  return next.length > maxLen ? next.slice(next.length - maxLen) : next;
+}
+
+/**
+ * Pure helper for popping exactly one step from the tab history stack.
+ */
+export function popTabFromStack(
+  stack: readonly string[],
+  defaultTab: string
+): { nextTab: string; nextStack: string[] } {
+  if (stack.length <= 1) {
+    return { nextTab: defaultTab, nextStack: [defaultTab] };
+  }
+  const nextStack = stack.slice(0, stack.length - 1);
+  return {
+    nextTab: nextStack[nextStack.length - 1] || defaultTab,
+    nextStack,
+  };
+}
+
+/**
+ * Registers an open modal, drawer, preview, or inner form onto the browser Back stack.
+ * When the user presses browser Back, only the topmost open layer closes (1 step at a time).
+ */
+export function useBackLayer(isOpen: boolean, onClose: () => void): void {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+
+    const id = nextLayerId();
+    const entry: BackLayerEntry = {
+      id,
+      onClose: () => onCloseRef.current(),
+    };
+    backLayerStack.push(entry);
+
+    if (activePortalRef) {
+      try {
+        window.history.pushState(
+          {
+            dokanosPortal: activePortalRef,
+            tab: activeTabValueRef,
+            layerId: id,
+          } satisfies PortalHistoryState,
+          '',
+          buildPortalHash(activePortalRef, activeTabValueRef)
+        );
+      } catch {
+        // Ignore restricted History API environments.
+      }
+    }
+
+    return () => {
+      const idx = backLayerStack.findIndex((item) => item.id === id);
+      if (idx !== -1) {
+        backLayerStack.splice(idx, 1);
+      }
+    };
+  }, [isOpen]);
+}
+
 interface UsePortalHistoryOptions<T extends string> {
   portal: PortalHistoryKey;
   activeTab: T;
   defaultTab: T;
   validTabs: readonly T[];
   onRestoreTab: (tab: T) => void;
-  onBeforeBack?: () => boolean;
 }
 
 /**
- * Keeps browser Back/Forward navigation strictly inside the active portal.
- * Pressing Back closes any open drawer/modal first, then steps back through
- * visited pages, and stops at the portal home instead of exiting the site.
+ * Keeps browser Back/Forward navigation strictly step-by-step inside the active portal:
+ * 1) Closes the topmost open modal, drawer, preview, form, or expanded sidebar (1 at a time).
+ * 2) Steps back 1 visited page at a time through tabStack (never skips or jumps out).
+ * 3) Stops at the portal home instead of exiting the website.
  */
 export function usePortalHistory<T extends string>({
   portal,
@@ -70,51 +158,62 @@ export function usePortalHistory<T extends string>({
   defaultTab,
   validTabs,
   onRestoreTab,
-  onBeforeBack,
 }: UsePortalHistoryOptions<T>): void {
   const initializedRef = useRef(false);
-  const lastPushedTabRef = useRef<T>(activeTab);
-  const isPoppingRef = useRef(false);
+  const tabStackRef = useRef<T[]>([activeTab]);
   const currentTabRef = useRef<T>(activeTab);
+  const isPoppingRef = useRef(false);
   const onRestoreTabRef = useRef(onRestoreTab);
-  const onBeforeBackRef = useRef(onBeforeBack);
   const validTabsRef = useRef(validTabs);
 
   currentTabRef.current = activeTab;
+  activeTabValueRef = activeTab;
   onRestoreTabRef.current = onRestoreTab;
-  onBeforeBackRef.current = onBeforeBack;
   validTabsRef.current = validTabs;
 
-  // Initialize guard sentinel + popstate listener once per mounted portal.
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    activePortalRef = portal;
     const initialTab = currentTabRef.current;
-    const guardState: PortalHistoryState = {
-      dokanosPortal: portal,
-      tab: defaultTab,
-      isGuard: true,
-    };
-    const activeState: PortalHistoryState = {
-      dokanosPortal: portal,
-      tab: initialTab,
-    };
+    tabStackRef.current =
+      initialTab === defaultTab ? [defaultTab] : [defaultTab, initialTab];
+    activeTabValueRef = initialTab;
 
     try {
-      // Base guard sits immediately behind the active page so pressing Back never leaves the site.
-      window.history.replaceState(guardState, '', buildPortalHash(portal, defaultTab));
-      window.history.pushState(activeState, '', buildPortalHash(portal, initialTab));
-      lastPushedTabRef.current = initialTab;
+      // Base guard sits behind the initial screen so pressing Back never exits the site.
+      window.history.replaceState(
+        { dokanosPortal: portal, tab: defaultTab, isGuard: true } satisfies PortalHistoryState,
+        '',
+        buildPortalHash(portal, defaultTab)
+      );
+      if (initialTab !== defaultTab) {
+        window.history.pushState(
+          { dokanosPortal: portal, tab: defaultTab } satisfies PortalHistoryState,
+          '',
+          buildPortalHash(portal, defaultTab)
+        );
+      }
+      window.history.pushState(
+        { dokanosPortal: portal, tab: initialTab } satisfies PortalHistoryState,
+        '',
+        buildPortalHash(portal, initialTab)
+      );
     } catch {
       // Ignore restricted History API environments.
     }
     initializedRef.current = true;
 
-    const handlePopState = (event: PopStateEvent) => {
-      // 1) If an overlay/drawer/modal/expanded menu is open, close it first and stay on the page.
-      if (onBeforeBackRef.current && onBeforeBackRef.current()) {
+    const handlePopState = () => {
+      // 1) Pop strictly the topmost open overlay / form / drawer / modal.
+      if (backLayerStack.length > 0) {
+        const top = backLayerStack.pop();
+        if (top) {
+          top.onClose();
+        }
         try {
-          window.history.pushState(
+          // Keep URL hash aligned to the active tab and keep guard intact.
+          window.history.replaceState(
             { dokanosPortal: portal, tab: currentTabRef.current } satisfies PortalHistoryState,
             '',
             buildPortalHash(portal, currentTabRef.current)
@@ -125,54 +224,83 @@ export function usePortalHistory<T extends string>({
         return;
       }
 
-      const state = event.state;
-
-      // 2) If user backed into our guard sentinel or outside this portal, keep them inside on defaultTab.
-      if (!isPortalHistoryState(state, portal) || state.isGuard) {
-        const target = defaultTab;
-        if (currentTabRef.current !== target) {
-          isPoppingRef.current = true;
-          lastPushedTabRef.current = target;
-          onRestoreTabRef.current(target);
-        }
+      // 2) No overlay open: step back exactly ONE page in tabStack.
+      if (tabStackRef.current.length > 1) {
+        const { nextTab, nextStack } = popTabFromStack(tabStackRef.current, defaultTab);
+        const safeNext = validTabsRef.current.includes(nextTab as T)
+          ? (nextTab as T)
+          : defaultTab;
+        tabStackRef.current = nextStack as T[];
+        activeTabValueRef = safeNext;
+        currentTabRef.current = safeNext;
+        isPoppingRef.current = true;
+        onRestoreTabRef.current(safeNext);
         try {
-          window.history.pushState(
-            { dokanosPortal: portal, tab: target } satisfies PortalHistoryState,
+          window.history.replaceState(
+            { dokanosPortal: portal, tab: safeNext } satisfies PortalHistoryState,
             '',
-            buildPortalHash(portal, target)
+            buildPortalHash(portal, safeNext)
           );
+          // Re-arm guard if we just stepped all the way back to the root entry.
+          if (nextStack.length <= 1) {
+            window.history.pushState(
+              { dokanosPortal: portal, tab: safeNext } satisfies PortalHistoryState,
+              '',
+              buildPortalHash(portal, safeNext)
+            );
+          }
         } catch {
           // ignore
         }
         return;
       }
 
-      // 3) Step back/forward to the recorded in-app page.
-      const candidate = state.tab as T;
-      const nextTab = validTabsRef.current.includes(candidate) ? candidate : defaultTab;
-      if (currentTabRef.current !== nextTab) {
+      // 3) Already at home/defaultTab: never exit the website; keep guard armed.
+      if (currentTabRef.current !== defaultTab) {
         isPoppingRef.current = true;
-        lastPushedTabRef.current = nextTab;
-        onRestoreTabRef.current(nextTab);
+        currentTabRef.current = defaultTab;
+        activeTabValueRef = defaultTab;
+        onRestoreTabRef.current(defaultTab);
+      }
+      try {
+        window.history.replaceState(
+          { dokanosPortal: portal, tab: defaultTab, isGuard: true } satisfies PortalHistoryState,
+          '',
+          buildPortalHash(portal, defaultTab)
+        );
+        window.history.pushState(
+          { dokanosPortal: portal, tab: defaultTab } satisfies PortalHistoryState,
+          '',
+          buildPortalHash(portal, defaultTab)
+        );
+      } catch {
+        // ignore
       }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => {
       window.removeEventListener('popstate', handlePopState);
+      backLayerStack.length = 0;
+      if (activePortalRef === portal) {
+        activePortalRef = null;
+      }
     };
   }, [portal, defaultTab]);
 
-  // Push history entry whenever activeTab changes through in-app navigation.
+  // Record every in-app page navigation strictly 1 step at a time.
   useEffect(() => {
     if (typeof window === 'undefined' || !initializedRef.current) return;
     if (isPoppingRef.current) {
       isPoppingRef.current = false;
       return;
     }
-    if (lastPushedTabRef.current === activeTab) return;
 
-    lastPushedTabRef.current = activeTab;
+    const prevTop = tabStackRef.current[tabStackRef.current.length - 1];
+    if (prevTop === activeTab) return;
+
+    tabStackRef.current = pushTabToStack(tabStackRef.current, activeTab) as T[];
+    activeTabValueRef = activeTab;
     try {
       window.history.pushState(
         { dokanosPortal: portal, tab: activeTab } satisfies PortalHistoryState,

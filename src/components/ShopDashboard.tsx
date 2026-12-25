@@ -30,7 +30,7 @@ import { t } from '../lib/i18n';
 import { hasPermission } from '../lib/permissions';
 import { isShopModuleEnabled } from '../lib/shopModules';
 import { seedFullWorkflowDemoData } from '../lib/workflowDemoSeed';
-import { readInitialPortalTab, usePortalHistory } from '../lib/usePortalHistory';
+import { readInitialPortalTab, useBackLayer, usePortalHistory } from '../lib/usePortalHistory';
 import { PermissionKey } from '../types';
 import { CustomersAndSms } from './shop/CustomersAndSms';
 import { FinanceAndReports } from './shop/FinanceAndReports';
@@ -97,19 +97,14 @@ export const ShopDashboard: React.FC = () => {
     defaultTab: 'overview',
     validTabs: SHOP_NAV_IDS,
     onRestoreTab: setActiveNav,
-    onBeforeBack: () => {
-      if (showLogoutConfirm) {
-        setShowLogoutConfirm(false);
-        return true;
-      }
-      if (mobileMenuOpen || sidebarExpanded) {
-        setMobileMenuOpen(false);
-        setSidebarExpanded(false);
-        return true;
-      }
-      return false;
-    },
   });
+
+  useBackLayer(isSidebarOpen, () => {
+    setMobileMenuOpen(false);
+    setSidebarExpanded(false);
+  });
+
+  useBackLayer(showLogoutConfirm, () => setShowLogoutConfirm(false));
 
   const navItems: {
     id: string;

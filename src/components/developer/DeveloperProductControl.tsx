@@ -54,6 +54,7 @@ import {
   getDefaultConversionsForBase,
   STANDARD_UNITS,
 } from '../../lib/units';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import { Product, ProductPermissions, Shop, ShopCatalogKey } from '../../types';
 
 interface Props {
@@ -78,6 +79,7 @@ export const DeveloperProductControl: React.FC<Props> = ({ shops, initialShopId 
 
   // Add/Edit Product Modal
   const [showModal, setShowModal] = useState(false);
+  useBackLayer(showModal, () => setShowModal(false));
   const [editing, setEditing] = useState<Product | null>(null);
   const [translating, setTranslating] = useState(false);
   const [form, setForm] = useState({

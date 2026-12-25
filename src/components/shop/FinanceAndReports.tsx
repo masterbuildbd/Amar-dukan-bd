@@ -6,6 +6,7 @@ import { deleteShopSubdoc, makeId, upsertShopSubdoc } from '../../lib/firestoreS
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { hasPermission } from '../../lib/permissions';
 import { triggerPrint } from '../../lib/printUtils';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import { Expense, PaymentMethod, PaymentRecord } from '../../types';
 import { PrintPortal } from '../PrintPortal';
 
@@ -28,6 +29,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [activePrintReport, setActivePrintReport] = useState<PrintableReportId | null>(null);
+  useBackLayer(Boolean(activePrintReport), () => setActivePrintReport(null));
 
   // Expense form
   const [expForm, setExpForm] = useState({

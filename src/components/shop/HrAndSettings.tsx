@@ -21,6 +21,7 @@ import {
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../lib/permissions';
 import { sanitizeShopForClient, sanitizeStaffForClient } from '../../lib/tenantSecurity';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import {
   Employee,
   HrRecord,
@@ -43,6 +44,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
 
   // Employee Registration + Document Review Modal
   const [showEmpModal, setShowEmpModal] = useState(false);
+  useBackLayer(showEmpModal, () => setShowEmpModal(false));
   const [docReviewStep, setDocReviewStep] = useState(false);
   const [empForm, setEmpForm] = useState({
     id: '',

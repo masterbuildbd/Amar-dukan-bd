@@ -43,6 +43,7 @@ import {
   getDocumentActionPermissions,
   isDeveloperPortal,
 } from '../../lib/procurementPermissions';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import {
   doesProductBelongToCatalog,
   findProductByScanQuery,
@@ -451,6 +452,16 @@ export const PurchasesAndSuppliers: React.FC<{
 
   // Supplier Modal
   const [showSupModal, setShowSupModal] = useState(false);
+
+  useBackLayer(prnNewMode !== null, () => setPrnNewMode(null));
+  useBackLayer(Boolean(previewDoc), () => setPreviewDoc(null));
+  useBackLayer(showPurchaseModal, () => {
+    setShowPurchaseModal(false);
+    setConvertingPrnSource(null);
+  });
+  useBackLayer(Boolean(grSourceDoc), () => setGrSourceDoc(null));
+  useBackLayer(Boolean(cancelTargetDoc), () => setCancelTargetDoc(null));
+  useBackLayer(showSupModal, () => setShowSupModal(false));
   const [supForm, setSupForm] = useState({
     id: '',
     name: '',

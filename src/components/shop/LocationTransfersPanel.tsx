@@ -53,6 +53,7 @@ import { hasPermission } from '../../lib/permissions';
 import { isDeveloperPortal } from '../../lib/procurementPermissions';
 import { localListTransferPeerShops } from '../../lib/localStore';
 import { isProductAllowedInModule } from '../../lib/shopModules';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import {
   deriveItemReceiptId,
   InboundReceiveBatch,
@@ -158,6 +159,12 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
     transfer: LocationTransfer;
     copy: TransferInvoiceCopy;
   } | null>(null);
+
+  useBackLayer(activeNewForm !== null, () => setActiveNewForm(null));
+  useBackLayer(showCreateModal, () => setShowCreateModal(false));
+  useBackLayer(showAddLocation, () => setShowAddLocation(false));
+  useBackLayer(Boolean(receiveTarget), () => setReceiveTarget(null));
+  useBackLayer(Boolean(invoicePreview), () => setInvoicePreview(null));
 
   const eligibleProducts = useMemo(
     () => products.filter((p) => isProductAllowedInModule(p, shop, 'inventory')),

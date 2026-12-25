@@ -30,6 +30,7 @@ import {
   upsertShopSubdoc,
 } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import { Customer, PaymentMethod, PaymentRecord, SmsLog } from '../../types';
 
 export const CustomersAndSms: React.FC<{ initialSubTab?: 'customers' | 'sms' }> = ({
@@ -64,6 +65,9 @@ export const CustomersAndSms: React.FC<{ initialSubTab?: 'customers' | 'sms' }> 
 
   // Due Collection Modal
   const [collectCust, setCollectCust] = useState<Customer | null>(null);
+  useBackLayer(showCustModal, () => setShowCustModal(false));
+  useBackLayer(Boolean(previewNidCustomer), () => setPreviewNidCustomer(null));
+  useBackLayer(Boolean(collectCust), () => setCollectCust(null));
   const [collectAmount, setCollectAmount] = useState(0);
   const [collectMethod, setCollectMethod] = useState<PaymentMethod>('Cash');
   const [collectRef, setCollectRef] = useState('');

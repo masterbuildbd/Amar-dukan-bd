@@ -57,6 +57,7 @@ import {
   formatInvoicePaymentStatus,
 } from '../../lib/invoiceFormatting';
 import { triggerPrint } from '../../lib/printUtils';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import { Customer, PaymentMethod, Product, Sale, SaleItem } from '../../types';
 import { BarcodeCameraModal } from '../BarcodeQr';
 import { PrintPortal } from '../PrintPortal';
@@ -106,6 +107,8 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
 
   // Invoice Viewer / Print / PDF / WhatsApp Modal
   const [previewSale, setPreviewSale] = useState<Sale | null>(null);
+  useBackLayer(showCameraScanner, () => setShowCameraScanner(false));
+  useBackLayer(Boolean(previewSale), () => setPreviewSale(null));
   const [invoiceLang, setInvoiceLang] = useState<'en' | 'bn'>(language);
   const [invoiceTemplate, setInvoiceTemplate] = useState<'modern' | 'classic' | 'thermal'>(
     activeShopData?.shop?.invoiceTemplate || 'modern'

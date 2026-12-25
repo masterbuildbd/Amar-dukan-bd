@@ -69,7 +69,7 @@ import {
   SHOP_MODEL_PRESETS,
 } from '../lib/shopModules';
 import { sanitizeShopForClient, sanitizeStaffForClient } from '../lib/tenantSecurity';
-import { readInitialPortalTab, usePortalHistory } from '../lib/usePortalHistory';
+import { readInitialPortalTab, useBackLayer, usePortalHistory } from '../lib/usePortalHistory';
 import { Shop, ShopCatalogKey, ShopModelType, SubscriptionStatus } from '../types';
 import { DeveloperProductControl } from './developer/DeveloperProductControl';
 import { DeveloperPurchaseRequests } from './developer/DeveloperPurchaseRequests';
@@ -187,31 +187,16 @@ export const DeveloperDashboard: React.FC = () => {
     defaultTab: 'overview',
     validTabs: DEV_TAB_IDS,
     onRestoreTab: setTab,
-    onBeforeBack: () => {
-      if (showLogoutConfirm) {
-        setShowLogoutConfirm(false);
-        return true;
-      }
-      if (resetShop) {
-        setResetShop(null);
-        return true;
-      }
-      if (showShopModal) {
-        setShowShopModal(false);
-        return true;
-      }
-      if (controlShop) {
-        setControlShop(null);
-        return true;
-      }
-      if (mobileMenuOpen || sidebarExpanded) {
-        setMobileMenuOpen(false);
-        setSidebarExpanded(false);
-        return true;
-      }
-      return false;
-    },
   });
+
+  useBackLayer(isSidebarOpen, () => {
+    setMobileMenuOpen(false);
+    setSidebarExpanded(false);
+  });
+  useBackLayer(Boolean(controlShop), () => setControlShop(null));
+  useBackLayer(showShopModal, () => setShowShopModal(false));
+  useBackLayer(Boolean(resetShop), () => setResetShop(null));
+  useBackLayer(showLogoutConfirm, () => setShowLogoutConfirm(false));
 
   // Extend Subscription Modal
   const [subShop, setSubShop] = useState<Shop | null>(null);

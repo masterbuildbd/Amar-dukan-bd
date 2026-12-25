@@ -7,6 +7,7 @@ import {
   DEFAULT_PLATFORM_ROLE_PERMISSIONS,
   PLATFORM_PERMISSIONS_META,
 } from '../../lib/shopModules';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import { PlatformAdminRole, PlatformAdminUser, PlatformPermissionKey, Shop } from '../../types';
 
 interface Props {
@@ -18,6 +19,7 @@ export const PlatformManagersPanel: React.FC<Props> = ({ shops }) => {
   const realShops = useMemo(() => shops.filter((s) => !s.isDemo), [shops]);
 
   const [showModal, setShowModal] = useState(false);
+  useBackLayer(showModal, () => setShowModal(false));
   const [editing, setEditing] = useState<PlatformAdminUser | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');

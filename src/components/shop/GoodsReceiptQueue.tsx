@@ -33,6 +33,7 @@ import { todayISO } from '../../lib/i18n';
 import { canCreateGoodsReceipt } from '../../lib/procurementPermissions';
 import { convertToBaseQty } from '../../lib/units';
 import { seedFullWorkflowDemoData } from '../../lib/workflowDemoSeed';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import {
   HrRecord,
   LocationTransfer,
@@ -87,6 +88,12 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   );
   const [previewDoc, setPreviewDoc] = useState<Purchase | null>(null);
   const [lastSavedDoc, setLastSavedDoc] = useState<Purchase | null>(null);
+
+  useBackLayer(viewMode !== 'dashboard', () => {
+    setViewMode('dashboard');
+    setSelectedSource(null);
+  });
+  useBackLayer(Boolean(previewDoc), () => setPreviewDoc(null));
 
   // Dashboard filters
   const [search, setSearch] = useState('');

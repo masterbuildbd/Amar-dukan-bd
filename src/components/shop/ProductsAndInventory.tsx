@@ -62,6 +62,7 @@ import {
   STANDARD_UNITS,
 } from '../../lib/units';
 import { triggerPrint } from '../../lib/printUtils';
+import { useBackLayer } from '../../lib/usePortalHistory';
 import { InventoryLog, Product, Purchase } from '../../types';
 import { BarcodeCameraModal, BarcodeSvg, QrCodeImg } from '../BarcodeQr';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
@@ -141,6 +142,10 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
   const [showQrOnLabel, setShowQrOnLabel] = useState<boolean>(true);
   const [showPriceOnLabel, setShowPriceOnLabel] = useState<boolean>(true);
   const [previewPutawayDoc, setPreviewPutawayDoc] = useState<Purchase | null>(null);
+
+  useBackLayer(showModal, () => setShowModal(false));
+  useBackLayer(showCameraScanner, () => setShowCameraScanner(false));
+  useBackLayer(Boolean(previewPutawayDoc), () => setPreviewPutawayDoc(null));
 
   const shop = activeShopData?.shop;
   const shopCatalogKey = inferShopCatalogKey(shop);
