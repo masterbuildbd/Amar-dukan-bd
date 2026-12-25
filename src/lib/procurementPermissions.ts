@@ -93,6 +93,9 @@ export function getDocumentActionPermissions(
   } else if (isPrn && doc.status === 'partially_received') {
     readOnlyStatusNote =
       lang === 'bn' ? 'ডেভেলপার আংশিক GR সম্পন্ন' : 'Developer Partial GR';
+  } else if (isPrn && doc.status === 'cancelled') {
+    readOnlyStatusNote =
+      lang === 'bn' ? 'ডেভেলপার কর্তৃক বাতিল' : 'Cancelled by Developer';
   }
 
   return {
@@ -101,8 +104,8 @@ export function getDocumentActionPermissions(
     canReceiveGr: false,
     canStagePutaway: false,
     canCompletePutaway: false,
-    // Shop owner can only cancel an unapproved requisition they submitted; POs and approved docs are Developer-controlled
-    canCancelDoc: isPrn && doc.status === 'requisition',
+    // Cancelling PRNs and POs is strictly Developer-only
+    canCancelDoc: false,
     readOnlyStatusNote,
   };
 }

@@ -9,7 +9,9 @@ import {
   getPrnStatusDisplayLabel,
 } from '../../lib/erpViews';
 import { exportRowsToExcel } from '../../lib/exportUtils';
+import { triggerPrint } from '../../lib/printUtils';
 import { AppLanguage, Product, Purchase, Shop, Supplier } from '../../types';
+import { PrintPortal } from '../PrintPortal';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
 
 interface PurchaseRequisitionDetailViewProps {
@@ -98,7 +100,7 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
 
   if (viewMode === 'invoice') {
     return (
-      <div className="relative">
+      <>
         <div className="fixed top-3 left-3 z-[60] no-print">
           <button
             type="button"
@@ -115,20 +117,23 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
           initialLang={initialLang}
           onClose={onClose}
         />
-      </div>
+      </>
     );
   }
 
   return (
+    <PrintPortal>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto print:static print:p-0 print:bg-white print:block"
+      data-print-overlay="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto print:static print:overflow-visible print:p-0 print:bg-white print:block"
       role="dialog"
       aria-modal="true"
       aria-labelledby="pr-detail-title"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-[1160px] rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden print:border-0 print:shadow-none print:rounded-none my-auto"
+        data-print-card="true"
+        className="relative w-full max-w-[1160px] rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden print:overflow-visible print:border-0 print:shadow-none print:rounded-none my-auto print:my-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Subtle no-print switcher toolbar */}
@@ -171,7 +176,7 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
         </div>
 
         {/* Exact Purchase Requisition Print Sheet matching reference screenshot */}
-        <div className="p-6 sm:p-8 space-y-6 bg-white">
+        <div data-print-sheet="pr-detail" className="p-6 sm:p-8 space-y-6 bg-white">
           <h2
             id="pr-detail-title"
             className="text-3xl font-display font-bold text-[#1C2536] tracking-tight"
@@ -180,8 +185,8 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
           </h2>
 
           {/* 5-Column Horizontal Metadata Strip */}
-          <div className="overflow-x-auto border-b border-slate-300 pb-4">
-            <div className="grid grid-cols-5 gap-4 min-w-[680px] text-xs">
+          <div className="overflow-x-auto print:overflow-visible border-b border-slate-300 pb-4">
+            <div className="grid grid-cols-5 gap-4 min-w-[680px] print:min-w-0 text-xs">
               <div>
                 <div className="font-bold text-slate-900 mb-1.5">PR No</div>
                 <div className="font-mono-num font-semibold text-slate-900">{displayPrNo}</div>
@@ -206,8 +211,8 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
           </div>
 
           {/* 9-Column Item Table */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs border-collapse min-w-[780px]">
+          <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full text-xs border-collapse min-w-[780px] print:min-w-0">
               <thead>
                 <tr className="border-b border-slate-400 text-slate-900">
                   <th className="py-2.5 pr-3 text-left font-bold w-10">#</th>
@@ -256,7 +261,7 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
             <h3 className="text-xl font-display font-semibold text-slate-700 tracking-tight">
               Approval Tracking
             </h3>
-            <div className="overflow-x-auto max-w-4xl">
+            <div className="overflow-x-auto print:overflow-visible max-w-4xl print:max-w-none">
               <table className="w-full text-xs border-collapse">
                 <thead>
                   <tr className="border-b border-slate-400 text-slate-900">
@@ -288,7 +293,7 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
           <div className="flex items-center gap-2 pt-3 no-print">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => triggerPrint({ mode: 'landscape' })}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[#1D6FA5] hover:bg-[#165A86] text-white text-xs font-bold tracking-wide uppercase transition-colors shadow-xs"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -306,5 +311,6 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
         </div>
       </div>
     </div>
+    </PrintPortal>
   );
 };

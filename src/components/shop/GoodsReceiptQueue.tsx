@@ -142,7 +142,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
           (p.status === 'approved' || p.status === 'partially_received');
         return isCompletedPo || isOpenPo || isApprovedPrn;
       })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [purchases]);
 
   const enrichedDocs = useMemo(() => {

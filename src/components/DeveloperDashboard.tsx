@@ -112,7 +112,9 @@ export const DeveloperDashboard: React.FC = () => {
 
   const [tab, setTab] = useState<DevTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const isSidebarOpen = mobileMenuOpen || sidebarExpanded;
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'suspended'>('all');
   const [busy, setBusy] = useState(false);
@@ -813,53 +815,107 @@ export const DeveloperDashboard: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
-      {/* Mobile Drawer Backdrop */}
-      {mobileMenuOpen && (
+    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row print:block print:min-h-0 print:bg-white">
+      {/* Backdrop for Mobile Drawer or Expanded Desktop Sidebar */}
+      {isSidebarOpen && (
         <div
           aria-hidden="true"
-          onClick={() => setMobileMenuOpen(false)}
-          className="fixed inset-0 z-30 bg-slate-950/60 backdrop-blur-[1px] lg:hidden no-print"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setSidebarExpanded(false);
+          }}
+          className={`fixed inset-0 z-30 no-print ${
+            mobileMenuOpen
+              ? 'bg-slate-950/60 backdrop-blur-[1px] lg:bg-slate-950/15 lg:backdrop-blur-none'
+              : 'bg-slate-950/15'
+          }`}
         />
       )}
 
-      {/* Executive Light Sidebar (Matches Shop Workspace Sidebar) */}
+      {/* Desktop Spacer keeps main workspace fixed when overlay sidebar expands */}
+      <div className="hidden lg:block w-[68px] shrink-0 no-print" aria-hidden="true" />
+
+      {/* Collapsible Executive Light Sidebar (Icon-Only by default; expands on click, hides on select) */}
       <aside
+        onClick={() => {
+          if (!isSidebarOpen) setSidebarExpanded(true);
+        }}
         className={`${
-          mobileMenuOpen ? 'fixed inset-y-0 left-0 z-40 flex' : 'hidden'
-        } lg:sticky lg:top-0 lg:h-screen lg:flex w-64 bg-white text-slate-800 border-r border-slate-200 flex-col shrink-0 shadow-xl lg:shadow-none no-print`}
+          mobileMenuOpen ? 'fixed inset-y-0 left-0 z-40 flex w-64 shadow-2xl' : 'hidden'
+        } lg:fixed lg:inset-y-0 lg:left-0 lg:z-40 lg:flex ${
+          sidebarExpanded ? 'lg:w-64 lg:shadow-2xl' : 'lg:w-[68px] lg:shadow-none cursor-pointer'
+        } bg-white text-slate-800 border-r border-slate-200 flex-col shrink-0 transition-[width,box-shadow] duration-200 ease-out no-print overflow-hidden`}
       >
-        <div className="h-16 px-4 border-b border-slate-200/80 flex items-center justify-between gap-2.5 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/src/assets/images/avatar_developer_admin_1796679891622.jpg"
-              alt="Developer Admin"
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="font-display font-semibold text-sm text-slate-900 truncate">
-                {platformConfig?.platformName || 'DokanOS Admin'}
+        <div
+          className={`h-16 border-b border-slate-200/80 flex items-center shrink-0 ${
+            isSidebarOpen ? 'px-4 justify-between gap-2.5' : 'px-2 justify-center'
+          }`}
+        >
+          {isSidebarOpen ? (
+            <>
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src="/src/assets/images/avatar_developer_admin_1796679891622.jpg"
+                  alt="Developer Admin"
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="font-display font-semibold text-sm text-slate-900 truncate">
+                    {platformConfig?.platformName || 'DokanOS Admin'}
+                  </div>
+                  <div className="text-[11px] font-mono text-slate-500 truncate">
+                    {session?.role || 'Developer'} · {session?.actorUsername}
+                  </div>
+                </div>
               </div>
-              <div className="text-[11px] font-mono text-slate-500 truncate">
-                {session?.role || 'Developer'} · {session?.actorUsername}
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(false)}
-            className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100"
-            aria-label="Close navigation"
-          >
-            <X className="w-4 h-4" />
-          </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMobileMenuOpen(false);
+                  setSidebarExpanded(false);
+                }}
+                className="p-1.5 text-slate-500 hover:text-slate-900 rounded-md hover:bg-slate-100 shrink-0"
+                aria-label="Hide menu"
+                title={language === 'bn' ? 'মেনু লুকান' : 'Hide menu'}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSidebarExpanded(true);
+              }}
+              className="p-1 rounded-xl hover:bg-slate-100 transition-colors"
+              aria-label="Show menu"
+              title={language === 'bn' ? 'মেনু দেখুন' : 'Show menu'}
+            >
+              <img
+                src="/src/assets/images/avatar_developer_admin_1796679891622.jpg"
+                alt="Developer Admin"
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+              />
+            </button>
+          )}
         </div>
 
-        <nav className="p-3 flex-1 overflow-y-auto space-y-0.5">
+        <nav
+          className={`flex-1 overflow-y-auto overflow-x-hidden ${
+            isSidebarOpen ? 'p-3 space-y-0.5' : 'px-2 py-2.5 space-y-1 flex flex-col items-center'
+          }`}
+        >
           {navItems.map((item, idx) => {
-            const showGroupHeader = idx === 0 || navItems[idx - 1].group !== item.group;
+            const showGroupHeader =
+              isSidebarOpen && (idx === 0 || navItems[idx - 1].group !== item.group);
+            const showCollapsedDivider =
+              !isSidebarOpen && idx > 0 && navItems[idx - 1].group !== item.group;
             const isActive = tab === item.id;
+            const hasBadge = typeof item.badge === 'number' && item.badge > 0;
             return (
               <React.Fragment key={item.id}>
                 {showGroupHeader && (
@@ -871,30 +927,62 @@ export const DeveloperDashboard: React.FC = () => {
                     {item.group}
                   </div>
                 )}
+                {showCollapsedDivider && (
+                  <div className="w-7 border-t border-slate-200/80 my-1.5" aria-hidden="true" />
+                )}
                 <button
                   type="button"
-                  onClick={() => {
+                  title={!isSidebarOpen ? item.label : undefined}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isSidebarOpen) {
+                      setSidebarExpanded(true);
+                      return;
+                    }
                     setTab(item.id);
                     setMobileMenuOpen(false);
+                    setSidebarExpanded(false);
                   }}
-                  className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-emerald-700 text-white font-semibold shadow-xs'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  className={`relative transition-colors ${
+                    isSidebarOpen
+                      ? `w-full flex items-center justify-between gap-2.5 px-3 py-2 text-xs font-medium rounded-lg whitespace-nowrap ${
+                          isActive
+                            ? 'bg-emerald-700 text-white font-semibold shadow-xs'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        }`
+                      : `w-11 h-11 flex items-center justify-center rounded-xl shrink-0 ${
+                          isActive
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'
+                        }`
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    {item.icon}
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {typeof item.badge === 'number' && item.badge > 0 && (
-                    <span
-                      className={`text-[11px] font-mono-num font-semibold shrink-0 ${
-                        isActive ? 'text-white' : 'text-rose-600'
-                      }`}
-                    >
-                      {item.badge}
-                    </span>
+                  {isSidebarOpen ? (
+                    <>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {item.icon}
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {hasBadge && (
+                        <span
+                          className={`text-[11px] font-mono-num font-semibold shrink-0 ${
+                            isActive ? 'text-white' : 'text-rose-600'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="scale-110 flex items-center justify-center">{item.icon}</span>
+                      {hasBadge && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white"
+                        />
+                      )}
+                    </>
                   )}
                 </button>
               </React.Fragment>
@@ -987,7 +1075,7 @@ export const DeveloperDashboard: React.FC = () => {
           </div>
         </header>
 
-        <main className="p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 space-y-6 max-w-[1400px] w-full mx-auto flex-1">
+        <main className="p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8 space-y-6 max-w-[1400px] w-full mx-auto flex-1 print:p-0 print:m-0 print:max-w-none print:w-full">
           {notice && (
             <div className="p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 flex items-center justify-between gap-4">
               <span>{notice}</span>

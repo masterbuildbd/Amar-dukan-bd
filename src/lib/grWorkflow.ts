@@ -45,7 +45,10 @@ export function getEligibleSourceDocsForGr(purchases: Purchase[]): Purchase[] {
       const aIsPo = a.type === 'PO' ? 0 : 1;
       const bIsPo = b.type === 'PO' ? 0 : 1;
       if (aIsPo !== bIsPo) return aIsPo - bIsPo;
-      return (b.date || b.createdAt).localeCompare(a.date || a.createdAt) || b.createdAt.localeCompare(a.createdAt);
+      return (
+        (b.date || b.createdAt || '').localeCompare(a.date || a.createdAt || '') ||
+        (b.createdAt || '').localeCompare(a.createdAt || '')
+      );
     });
 }
 

@@ -13,7 +13,9 @@ import { exportRowsToExcel } from '../../lib/exportUtils';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { encryptInvoiceQrPayload } from '../../lib/invoiceCrypto';
 import { amountToInvoiceWords } from '../../lib/invoiceFormatting';
+import { triggerPrint } from '../../lib/printUtils';
 import { LocationTransfer, Product, Shop } from '../../types';
+import { PrintPortal } from '../PrintPortal';
 import { InvoiceQrBlock } from './InvoiceQrBlock';
 
 export type TransferInvoiceCopy = 'sender' | 'receiver';
@@ -159,9 +161,14 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
   const productById = new Map(products.map((p) => [p.id, p]));
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:bg-white print:p-0">
+    <PrintPortal>
+    <div
+      data-print-overlay="true"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:block print:overflow-visible print:bg-white print:p-0"
+    >
       <div
-        className={`rounded-xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-4 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
+        data-print-card="true"
+        className={`rounded-xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-4 print:bg-white print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
           viewFormat === 'preview'
             ? 'bg-[#f1f3f5] border border-slate-300 max-w-[1100px]'
             : `bg-white border border-slate-200 ${isThermal ? 'max-w-md' : 'max-w-[840px]'}`
@@ -304,6 +311,17 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
                 <span>Excel</span>
               </button>
 
+              {viewFormat === 'invoice' && (
+                <button
+                  type="button"
+                  onClick={() => triggerPrint({ mode: isThermal ? 'thermal' : 'portrait' })}
+                  className="erp-btn-dark py-1.5 px-3.5"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print / PDF</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={onClose}
@@ -318,7 +336,7 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
 
         {/* Exact Screenshot-Matched Preview Mode */}
         {viewFormat === 'preview' ? (
-          <div className="space-y-4">
+          <div data-print-sheet="transfer-preview" className="space-y-4">
             <h2 className="text-[20px] font-bold text-[#1f2937] tracking-tight">
               {previewTitle}
             </h2>
@@ -356,8 +374,8 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
             </div>
 
             {/* 8-Column Preview Items Table */}
-            <div className="overflow-x-auto border border-[#b8c2cc] bg-white">
-              <table className="w-full min-w-[720px] table-fixed border-collapse text-[11.5px] leading-tight text-[#1f2937]">
+            <div className="overflow-x-auto print:overflow-visible border border-[#b8c2cc] bg-white">
+              <table className="w-full min-w-[720px] print:min-w-0 table-fixed border-collapse text-[11.5px] leading-tight text-[#1f2937]">
                 <thead>
                   <tr className="bg-[#eef1f4]">
                     <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[4%]">#</th>
@@ -439,7 +457,16 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
             <div className="flex flex-wrap items-center gap-2 pt-1 no-print">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() =>
+                  triggerPrint({
+                    mode:
+                      viewFormat === 'preview'
+                        ? 'landscape'
+                        : isThermal
+                          ? 'thermal'
+                          : 'portrait',
+                  })
+                }
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-bold uppercase tracking-wide rounded-sm bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -456,7 +483,10 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
             </div>
           </div>
         ) : isThermal ? (
-          <div className="max-w-[340px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 p-4 print:border-none print:p-0">
+          <div
+            data-print-sheet="thermal"
+            className="max-w-[340px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 p-4 print:border-none print:p-0"
+          >
             <div className="text-center space-y-0.5 border-b border-dashed border-slate-400 pb-2.5">
               <div className="text-sm font-bold">{shop.name}</div>
               <div className="text-[10px] text-slate-600">{shop.address}</div>
@@ -536,7 +566,7 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
             className={
               isClassic
                 ? 'bg-white border border-slate-800 p-1.5 print:border-slate-900'
-                : 'bg-white rounded-xl border border-slate-200 overflow-hidden print:border-none print:rounded-none'
+                : 'bg-white rounded-xl border border-slate-200 overflow-hidden print:overflow-visible print:border-none print:rounded-none'
             }
           >
             {!isClassic && (
@@ -706,7 +736,7 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
               </div>
 
               {/* Items Sent vs Received Table */}
-              <div className={isClassic ? 'overflow-x-auto' : 'overflow-x-auto rounded-lg border border-slate-200'}>
+              <div className={isClassic ? 'overflow-x-auto print:overflow-visible' : 'overflow-x-auto print:overflow-visible rounded-lg border border-slate-200 print:rounded-none'}>
                 <table
                   className={`w-full text-left text-xs border-collapse ${
                     isClassic ? 'border border-slate-400' : ''
@@ -897,5 +927,6 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
         )}
       </div>
     </div>
+    </PrintPortal>
   );
 };

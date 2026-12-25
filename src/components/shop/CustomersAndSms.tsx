@@ -841,7 +841,7 @@ export const CustomersAndSms: React.FC<{ initialSubTab?: 'customers' | 'sms' }> 
                 <div className="p-8 text-center text-xs text-slate-500">No SMS reminders sent yet.</div>
               ) : (
                 [...smsLogs]
-                  .sort((a, b) => b.sentAt.localeCompare(a.sentAt))
+                  .sort((a, b) => (b.sentAt || '').localeCompare(a.sentAt || ''))
                   .map((s) => (
                     <div key={s.id} className="p-4 space-y-1 hover:bg-slate-50/60 transition-colors">
                       <div className="flex items-center justify-between text-xs">

@@ -99,7 +99,7 @@ export const DeveloperPurchaseRequests: React.FC<{
           }
         })
       );
-      results.sort((a, b) => b.doc.createdAt.localeCompare(a.doc.createdAt));
+      results.sort((a, b) => (b.doc.createdAt || '').localeCompare(a.doc.createdAt || ''));
       setShopSnapshots(nextSnaps);
       setItems(results);
       setSelectedShopId((prev) => (prev && nextSnaps[prev] ? prev : shops[0]?.id || ''));

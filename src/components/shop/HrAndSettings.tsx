@@ -539,7 +539,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {[...hrRecords]
-                      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
                       .map((h) => (
                         <tr key={h.id} className="hover:bg-slate-50/70 transition-colors">
                           <td className="erp-td font-mono-num text-slate-600">{formatBDDate(h.date, language)}</td>
@@ -705,7 +705,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
               <div className="p-8 text-center text-xs text-slate-500">No notifications right now.</div>
             ) : (
               [...notifications]
-                .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
                 .map((n) => (
                   <div key={n.id} className="px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors">
                     <div>
@@ -785,11 +785,13 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {[...activityLogs]
-                    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+                    .sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
                     .map((log) => (
                       <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="erp-td font-mono-num text-slate-500">
-                          {new Date(log.timestamp).toLocaleString()}
+                          {log.timestamp && !Number.isNaN(Date.parse(log.timestamp))
+                            ? new Date(log.timestamp).toLocaleString()
+                            : '—'}
                         </td>
                         <td className="erp-td text-slate-700">{log.module}</td>
                         <td className="erp-td font-mono-num font-semibold text-slate-900">{log.action}</td>

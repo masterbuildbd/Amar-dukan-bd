@@ -23,8 +23,12 @@ import {
   assertShopRecordMatchesTenant,
   assertShopWriteAllowed,
   canSessionAccessShop,
+  listTransferPeerShopDirectory,
+  maskLocationForNonTransferViews,
   readActiveAuthSession,
   sanitizeShopPatchForSession,
+  TenantIsolationError,
+  TransferPeerShop,
 } from './tenantSecurity';
 import {
   adjustLocationStockMap,
@@ -167,6 +171,16 @@ export function localGetShopById(shopId: string): Shop | null {
   assertShopReadAllowed(shopId);
   const shops = readJson<Shop[]>(KEYS.SHOPS, []);
   return shops.find((s) => s.id === shopId) || null;
+}
+
+/**
+ * Returns ONLY { id, name } of other active shops for Transfer Out / Transfer In selection.
+ * Excludes all sensitive shop data (owner, phone, email, address, stock, sales, customers, etc.).
+ */
+export function localListTransferPeerShops(currentShopId: string): TransferPeerShop[] {
+  assertShopReadAllowed(currentShopId);
+  const shops = readJson<Shop[]>(KEYS.SHOPS, []);
+  return listTransferPeerShopDirectory(shops, currentShopId);
 }
 
 export function localSaveShops(shops: Shop[]): void {
@@ -453,21 +467,21 @@ export function localExecutePosSaleTransaction(
   if (!shop) throw new Error('Shop not found');
 
   const existingSales = localListShopSubcollection<Sale>(shopId, 'sales');
-  const isRegisteredCustomer = Boolean(salePayload.customerId && salePayload.customerId !== 'walkin');
+  const isRegisteredCustomer = Boolean(scopedPayload.customerId && scopedPayload.customerId !== 'walkin');
 
   let invoiceNumber = '';
   let customerInvoiceSeq: number | undefined;
   let nextShopCounter = shop.invoiceCounter || 0;
 
   if (isRegisteredCustomer) {
-    const custSales = existingSales.filter((s) => s.customerId === salePayload.customerId);
+    const custSales = existingSales.filter((s) => s.customerId === scopedPayload.customerId);
     const maxSeq = custSales.reduce((max, s) => {
       if (typeof s.customerInvoiceSeq === 'number') return Math.max(max, s.customerInvoiceSeq);
       const m = s.invoiceNumber.match(/(\d+)$/);
       return m ? Math.max(max, Number(m[1])) : max;
     }, 0);
     customerInvoiceSeq = Math.max(maxSeq, custSales.length) + 1;
-    const custPrefix = (salePayload.customerCode || 'CUST')
+    const custPrefix = (scopedPayload.customerCode || 'CUST')
       .replace(/[^A-Za-z0-9-]/g, '')
       .toUpperCase();
     invoiceNumber = `${custPrefix}-INV-${String(customerInvoiceSeq).padStart(4, '0')}`;
@@ -480,14 +494,14 @@ export function localExecutePosSaleTransaction(
   const encryptedCode = encryptInvoiceQrPayload({
     s: shop.shopCode,
     i: invoiceNumber,
-    d: salePayload.date,
-    t: salePayload.totalAmount,
-    c: salePayload.customerId,
+    d: scopedPayload.date,
+    t: scopedPayload.totalAmount,
+    c: scopedPayload.customerId,
   });
 
   const saleId = makeLocalId('sale');
   const sale: Sale = {
-    ...salePayload,
+    ...scopedPayload,
     id: saleId,
     invoiceNumber,
     ...(customerInvoiceSeq !== undefined ? { customerInvoiceSeq } : {}),
@@ -497,15 +511,15 @@ export function localExecutePosSaleTransaction(
 
   localUpdateShopFields(shopId, {
     invoiceCounter: nextShopCounter,
-    totalSalesAmount: Number(((shop.totalSalesAmount || 0) + salePayload.totalAmount).toFixed(2)),
+    totalSalesAmount: Number(((shop.totalSalesAmount || 0) + scopedPayload.totalAmount).toFixed(2)),
     totalOrdersCount: (shop.totalOrdersCount || 0) + 1,
   });
 
   const products = localListShopSubcollection<Product>(shopId, 'products');
-  salePayload.items.forEach((item) => {
+  scopedPayload.items.forEach((item) => {
     const prod = products.find((p) => p.id === item.productId);
     if (!prod) return;
-    const stockState = salePayload.isReturn
+    const stockState = scopedPayload.isReturn
       ? adjustLocationStockMap(prod, prod.warehouse || 'Main Store', item.baseQty)
       : deductStockAcrossLocations(prod, item.baseQty, prod.warehouse || 'Main Store');
     const nextStock = stockState.currentStock;
@@ -513,14 +527,14 @@ export function localExecutePosSaleTransaction(
       ...prod,
       currentStock: nextStock,
       locationStocks: stockState.locationStocks,
-      returnedQty: salePayload.isReturn ? (prod.returnedQty || 0) + item.baseQty : prod.returnedQty || 0,
+      returnedQty: scopedPayload.isReturn ? (prod.returnedQty || 0) + item.baseQty : prod.returnedQty || 0,
       updatedAt: new Date().toISOString(),
     });
 
     const invLog: InventoryLog = {
       id: makeLocalId('inv'),
       shopId,
-      type: salePayload.isReturn ? 'returned' : 'stock_out',
+      type: scopedPayload.isReturn ? 'returned' : 'stock_out',
       productId: prod.id,
       productName: prod.nameEn,
       qty: item.qty,
@@ -529,12 +543,12 @@ export function localExecutePosSaleTransaction(
       warehouseFrom: prod.warehouse,
       note: `Invoice ${invoiceNumber}`,
       actorName,
-      date: salePayload.date,
+      date: scopedPayload.date,
       createdAt: new Date().toISOString(),
     };
     localUpsertShopSubdoc(shopId, 'inventoryLogs', invLog);
 
-    if (nextStock <= prod.minStock && !salePayload.isReturn) {
+    if (nextStock <= prod.minStock && !scopedPayload.isReturn) {
       const notif: AppNotification = {
         id: makeLocalId('notif'),
         shopId,
@@ -549,32 +563,32 @@ export function localExecutePosSaleTransaction(
     }
   });
 
-  if (salePayload.customerId && salePayload.customerId !== 'walkin') {
+  if (scopedPayload.customerId && scopedPayload.customerId !== 'walkin') {
     const customers = localListShopSubcollection<Customer>(shopId, 'customers');
-    const cust = customers.find((c) => c.id === salePayload.customerId);
+    const cust = customers.find((c) => c.id === scopedPayload.customerId);
     if (cust) {
       localUpsertShopSubdoc(shopId, 'customers', {
         ...cust,
-        totalPurchase: Number((cust.totalPurchase + salePayload.totalAmount).toFixed(2)),
-        totalPaid: Number((cust.totalPaid + salePayload.paidAmount).toFixed(2)),
+        totalPurchase: Number((cust.totalPurchase + scopedPayload.totalAmount).toFixed(2)),
+        totalPaid: Number((cust.totalPaid + scopedPayload.paidAmount).toFixed(2)),
         previousDue: cust.currentDue,
-        currentDue: salePayload.currentDue,
+        currentDue: scopedPayload.currentDue,
       });
     }
   }
 
-  if (salePayload.paidAmount > 0) {
+  if (scopedPayload.paidAmount > 0) {
     const pay: PaymentRecord = {
       id: makeLocalId('pay'),
       shopId,
       ledgerType: 'customer_collection',
-      partyId: salePayload.customerId,
-      partyName: salePayload.customerName,
-      amount: salePayload.paidAmount,
-      method: salePayload.paymentMethod,
+      partyId: scopedPayload.customerId,
+      partyName: scopedPayload.customerName,
+      amount: scopedPayload.paidAmount,
+      method: scopedPayload.paymentMethod,
       reference: invoiceNumber,
       note: 'POS invoice payment',
-      date: salePayload.date,
+      date: scopedPayload.date,
       createdAt: new Date().toISOString(),
     };
     localUpsertShopSubdoc(shopId, 'payments', pay);
@@ -582,11 +596,11 @@ export function localExecutePosSaleTransaction(
 
   localLogShopActivity(
     shopId,
-    salePayload.isReturn ? 'SALE_RETURN' : 'SALE_CREATED',
+    scopedPayload.isReturn ? 'SALE_RETURN' : 'SALE_CREATED',
     'POS',
     actorName,
     actorRole,
-    `${invoiceNumber} · Total ৳${salePayload.totalAmount} · Paid ৳${salePayload.paidAmount}`,
+    `${invoiceNumber} · Total ৳${scopedPayload.totalAmount} · Paid ৳${scopedPayload.paidAmount}`,
     saleId
   );
 
@@ -945,6 +959,17 @@ export function localUpdatePurchaseDocStatusTransaction(
   const purchases = localListShopSubcollection<Purchase>(shopId, 'purchases');
   const existing = purchases.find((p) => p.id === docId);
   if (!existing) throw new Error('Document not found');
+  if (
+    nextStatus === 'cancelled' &&
+    (existing.type === 'PR' || existing.type === 'PR_CASH' || existing.type === 'PO')
+  ) {
+    const activeSession = readActiveAuthSession();
+    if (activeSession && activeSession.portal !== 'developer') {
+      throw new TenantIsolationError(
+        'Only the Developer can cancel PRNs or Purchase Orders.'
+      );
+    }
+  }
   const now = new Date().toISOString();
   const updated: Purchase = {
     ...existing,
@@ -1205,6 +1230,10 @@ export function localCreateLocationTransferTransaction(
     updatedAt: now,
   };
 
+  const ownLocations = shop.warehouses?.length ? shop.warehouses : ['Main Store'];
+  const safeFromLog = maskLocationForNonTransferViews(fromLoc, ownLocations);
+  const safeToLog = maskLocationForNonTransferViews(toLoc, ownLocations);
+
   // Immediately deduct from sender's location & on-hand stock (destination does NOT get stock until received)
   normalizedItems.forEach((item) => {
     const prod = localListShopSubcollection<Product>(shopId, 'products').find(
@@ -1229,8 +1258,8 @@ export function localCreateLocationTransferTransaction(
       qty: item.sentQty,
       unit: item.unit,
       baseQty: item.sentBaseQty,
-      warehouseFrom: fromLoc,
-      warehouseTo: toLoc,
+      warehouseFrom: safeFromLog,
+      warehouseTo: safeToLog,
       note: `Transfer Dispatched (${transferNumber}) · In Transit${input.senderNote ? ` · ${input.senderNote.trim()}` : ''}`,
       actorName,
       date: dateStr,
@@ -1246,7 +1275,7 @@ export function localCreateLocationTransferTransaction(
     shopId,
     type: 'transfer',
     title: `Transfer Dispatched: ${transferNumber}`,
-    message: `${normalizedItems.length} item(s) sent from ${fromLoc} to ${toLoc} by ${actorName}. Pending receive at ${toLoc}.`,
+    message: `${normalizedItems.length} item(s) sent from ${safeFromLog} to ${safeToLog} by ${actorName}. Pending receive at ${safeToLog}.`,
     severity: 'info',
     read: false,
     createdAt: now,
@@ -1259,7 +1288,7 @@ export function localCreateLocationTransferTransaction(
     'Inventory',
     actorName,
     actorRole,
-    `${transferNumber} (${fromLoc} → ${toLoc}) · ${normalizedItems.length} item(s) deducted from ${fromLoc}`,
+    `${transferNumber} (${safeFromLog} → ${safeToLog}) · ${normalizedItems.length} item(s) deducted from ${safeFromLog}`,
     transferId
   );
 
@@ -1284,6 +1313,15 @@ export function localReceiveLocationTransferTransaction(
 
   const now = new Date().toISOString();
   const recvDate = todayISO();
+  const shop = localGetShopById(shopId);
+  const ownLocations = shop?.warehouses?.length ? shop.warehouses : ['Main Store'];
+  const safeFromLog = maskLocationForNonTransferViews(existing.fromLocation, ownLocations);
+  const safeToLog = maskLocationForNonTransferViews(existing.toLocation, ownLocations);
+  const isInternalDestination = ownLocations.some(
+    (loc) => loc.trim().toLowerCase() === existing.toLocation.trim().toLowerCase()
+  );
+  // Keep external peer shop names completely out of product.locationStocks
+  const stockTargetLocation = isInternalDestination ? existing.toLocation : ownLocations[0];
   const products = localListShopSubcollection<Product>(shopId, 'products');
 
   const updatedItems: LocationTransferItem[] = existing.items.map((item) => {
@@ -1302,7 +1340,7 @@ export function localReceiveLocationTransferTransaction(
     if (deltaBaseQty > 0) {
       const prod = products.find((p) => p.id === item.productId);
       if (prod) {
-        const stockState = adjustLocationStockMap(prod, existing.toLocation, deltaBaseQty);
+        const stockState = adjustLocationStockMap(prod, stockTargetLocation, deltaBaseQty);
         localUpsertShopSubdoc(shopId, 'products', {
           ...prod,
           currentStock: stockState.currentStock,
@@ -1319,8 +1357,8 @@ export function localReceiveLocationTransferTransaction(
           qty: deltaQty,
           unit: item.unit,
           baseQty: deltaBaseQty,
-          warehouseFrom: existing.fromLocation,
-          warehouseTo: existing.toLocation,
+          warehouseFrom: safeFromLog,
+          warehouseTo: safeToLog,
           note: `Transfer Received (${existing.transferNumber})${receiverNote.trim() ? ` · ${receiverNote.trim()}` : ''}`,
           actorName,
           date: recvDate,
@@ -1364,7 +1402,7 @@ export function localReceiveLocationTransferTransaction(
       nextStatus === 'received'
         ? `Transfer Received: ${existing.transferNumber}`
         : `Partial Transfer Received: ${existing.transferNumber}`,
-    message: `${existing.toLocation} received ${totalReceivedQty}/${existing.totalSentQty} units from ${existing.fromLocation} (by ${actorName}).`,
+    message: `${safeToLog} received ${totalReceivedQty}/${existing.totalSentQty} units from ${safeFromLog} (by ${actorName}).`,
     severity: nextStatus === 'received' ? 'info' : 'warning',
     read: false,
     createdAt: now,
@@ -1377,7 +1415,7 @@ export function localReceiveLocationTransferTransaction(
     'Inventory',
     actorName,
     actorRole,
-    `${existing.transferNumber} received at ${existing.toLocation} (${totalReceivedQty}/${existing.totalSentQty})`,
+    `${existing.transferNumber} received at ${safeToLog} (${totalReceivedQty}/${existing.totalSentQty})`,
     transferId
   );
 
@@ -1401,6 +1439,10 @@ export function localCancelLocationTransferTransaction(
 
   const now = new Date().toISOString();
   const cancelDate = todayISO();
+  const shop = localGetShopById(shopId);
+  const ownLocations = shop?.warehouses?.length ? shop.warehouses : ['Main Store'];
+  const safeFromLog = maskLocationForNonTransferViews(existing.fromLocation, ownLocations);
+  const safeToLog = maskLocationForNonTransferViews(existing.toLocation, ownLocations);
   const products = localListShopSubcollection<Product>(shopId, 'products');
 
   existing.items.forEach((item) => {
@@ -1423,9 +1465,9 @@ export function localCancelLocationTransferTransaction(
       qty: item.sentQty,
       unit: item.unit,
       baseQty: item.sentBaseQty,
-      warehouseFrom: existing.toLocation,
-      warehouseTo: existing.fromLocation,
-      note: `Transfer Cancelled (${existing.transferNumber}) · Returned to ${existing.fromLocation}${reason ? ` · ${reason}` : ''}`,
+      warehouseFrom: safeToLog,
+      warehouseTo: safeFromLog,
+      note: `Transfer Cancelled (${existing.transferNumber}) · Returned to ${safeFromLog}${reason ? ` · ${reason}` : ''}`,
       actorName,
       date: cancelDate,
       createdAt: now,
@@ -1449,7 +1491,7 @@ export function localCancelLocationTransferTransaction(
     'Inventory',
     actorName,
     actorRole,
-    `Cancelled ${existing.transferNumber}; stock returned to ${existing.fromLocation}`,
+    `Cancelled ${existing.transferNumber}; stock returned to ${safeFromLog}`,
     transferId
   );
 

@@ -113,3 +113,48 @@ test('Developer gets full PO and Putaway action capabilities', () => {
   );
   assert.equal(pendingPutaway.canCompletePutaway, true);
 });
+
+test('Cancel PRN is strictly Developer-only for both PR and PR_CASH', () => {
+  const ownerPr = getDocumentActionPermissions(
+    { type: 'PR', status: 'requisition', items: sampleItems },
+    false,
+    'en'
+  );
+  assert.equal(ownerPr.canCancelDoc, false);
+
+  const ownerPrCash = getDocumentActionPermissions(
+    { type: 'PR_CASH', status: 'requisition', items: sampleItems },
+    false,
+    'en'
+  );
+  assert.equal(ownerPrCash.canCancelDoc, false);
+
+  const ownerApprovedPr = getDocumentActionPermissions(
+    { type: 'PR', status: 'approved', items: sampleItems },
+    false,
+    'en'
+  );
+  assert.equal(ownerApprovedPr.canCancelDoc, false);
+
+  const ownerCancelledPr = getDocumentActionPermissions(
+    { type: 'PR', status: 'cancelled', items: sampleItems },
+    false,
+    'en'
+  );
+  assert.equal(ownerCancelledPr.canCancelDoc, false);
+  assert.equal(ownerCancelledPr.readOnlyStatusNote, 'Cancelled by Developer');
+
+  const devPr = getDocumentActionPermissions(
+    { type: 'PR', status: 'requisition', items: sampleItems },
+    true,
+    'en'
+  );
+  assert.equal(devPr.canCancelDoc, true);
+
+  const devPrCash = getDocumentActionPermissions(
+    { type: 'PR_CASH', status: 'requisition', items: sampleItems },
+    true,
+    'en'
+  );
+  assert.equal(devPrCash.canCancelDoc, true);
+});

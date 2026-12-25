@@ -1,5 +1,22 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Filter, Plus, Search, Send, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Camera,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  FileText,
+  FilterX,
+  LogOut,
+  MousePointerClick,
+  Paperclip,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   ALL_SELL_AND_OPS_MODULES,
   buildReceivedCashPurchaseItems,
@@ -15,7 +32,67 @@ import {
 } from '../../lib/firestoreService';
 import { formatBDT, todayISO } from '../../lib/i18n';
 import { convertToBaseQty, getEffectiveUnitConversions } from '../../lib/units';
-import { AppLanguage, AuthSession, Product, Purchase, PurchaseItem, Shop } from '../../types';
+import {
+  AppLanguage,
+  AuthSession,
+  Product,
+  Purchase,
+  PurchaseAttachment,
+  PurchaseItem,
+  Shop,
+} from '../../types';
+
+const MAX_ATTACHMENT_FILES = 10;
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = new Set(['image/jpeg', 'image/png', 'application/pdf']);
+
+function formatCashSummaryNumber(value: number): string {
+  const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
+  const fixed = safe.toFixed(2);
+  return safe < 10 ? fixed.padStart(5, '0') : fixed;
+}
+
+function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+async function createCompactImageDataUrl(file: File): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onerror = () => resolve(undefined);
+    reader.onload = () => {
+      const rawUrl = typeof reader.result === 'string' ? reader.result : undefined;
+      if (!rawUrl || !file.type.startsWith('image/')) {
+        resolve(undefined);
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => resolve(undefined);
+      img.onload = () => {
+        try {
+          const maxDim = 480;
+          const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(undefined);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.65));
+        } catch {
+          resolve(undefined);
+        }
+      };
+      img.src = rawUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface PurchaseRequisitionNewPageProps {
   shop: Shop;
@@ -55,6 +132,8 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
   const [remarkMap, setRemarkMap] = useState<Record<string, string>>({});
   const [uomMap, setUomMap] = useState<Record<string, string>>({});
   const [sortQtyDesc, setSortQtyDesc] = useState(true);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const [page, setPage] = useState(0);
   const [localAddedProducts, setLocalAddedProducts] = useState<Product[]>([]);
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickAddBusy, setQuickAddBusy] = useState(false);
@@ -70,6 +149,10 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
   });
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [attachments, setAttachments] = useState<PurchaseAttachment[]>([]);
+  const [paymentVerified, setPaymentVerified] = useState(false);
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const allProducts = useMemo(() => {
     const existingIds = new Set(products.map((p) => p.id));
@@ -81,7 +164,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
     const filtered = allProducts.filter((p) => {
       if (!q) return true;
       return (
-        p.nameEn.toLowerCase().includes(q) ||
+        (p.nameEn || '').toLowerCase().includes(q) ||
         (p.nameBn || '').toLowerCase().includes(q) ||
         (p.code || '').toLowerCase().includes(q) ||
         (p.productNumber || '').toLowerCase().includes(q) ||
@@ -96,6 +179,21 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
       return 0;
     });
   }, [allProducts, isCashMode, searchInput, appliedSearch, sortQtyDesc, qtyMap]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / rowsPerPage));
+
+  useEffect(() => {
+    setPage((prev) => Math.min(prev, Math.max(0, totalPages - 1)));
+  }, [totalPages]);
+
+  const pagedRows = useMemo(() => {
+    const start = page * rowsPerPage;
+    return rows.slice(start, start + rowsPerPage);
+  }, [rows, page, rowsPerPage]);
+
+  const pageRangeStart = rows.length === 0 ? 0 : page * rowsPerPage + 1;
+  const pageRangeEnd = Math.min(rows.length, (page + 1) * rowsPerPage);
+  const hasAppliedSearch = Boolean(appliedSearch.trim());
 
   const cashEntries = useMemo(
     () =>
@@ -125,10 +223,69 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
     [cashEntries, isCashMode]
   );
 
+  const vatAmount = 0;
+  const cashGrandTotal = Number((estimatedTotal + vatAmount).toFixed(2));
+
   const nextAutoPrnPreview = useMemo(
     () => generateNextCashPrnNumber(existingPurchases),
     [existingPurchases]
   );
+
+  const handleAddAttachmentFiles = async (fileList: FileList | File[]) => {
+    setErrorMsg('');
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+
+    const remainingSlots = MAX_ATTACHMENT_FILES - attachments.length;
+    if (remainingSlots <= 0) {
+      setErrorMsg(
+        `Maximum ${MAX_ATTACHMENT_FILES} files allowed.`
+      );
+      return;
+    }
+
+    const accepted: PurchaseAttachment[] = [];
+    const rejectedMessages: string[] = [];
+
+    for (const file of incoming.slice(0, remainingSlots)) {
+      const ext = file.name.split('.').pop()?.toLowerCase() || '';
+      const validExt = ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'pdf';
+      if (!ALLOWED_ATTACHMENT_TYPES.has(file.type) && !validExt) {
+        rejectedMessages.push(`${file.name}: only JPG, PNG, or PDF allowed.`);
+        continue;
+      }
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        rejectedMessages.push(`${file.name}: exceeds 5 MB limit.`);
+        continue;
+      }
+      const dataUrl =
+        file.type.startsWith('image/') || ext === 'jpg' || ext === 'jpeg' || ext === 'png'
+          ? await createCompactImageDataUrl(file)
+          : undefined;
+      accepted.push({
+        id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: file.name,
+        mimeType: file.type || (ext === 'pdf' ? 'application/pdf' : 'image/jpeg'),
+        sizeBytes: file.size,
+        dataUrl,
+        uploadedAt: new Date().toISOString(),
+      });
+    }
+
+    if (incoming.length > remainingSlots) {
+      rejectedMessages.push(`Only ${MAX_ATTACHMENT_FILES} files can be attached.`);
+    }
+    if (accepted.length > 0) {
+      setAttachments((prev) => [...prev, ...accepted]);
+    }
+    if (rejectedMessages.length > 0) {
+      setErrorMsg(rejectedMessages.join(' '));
+    }
+  };
+
+  const handleRemoveAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((item) => item.id !== id));
+  };
 
   const handleQuickAddItem = async () => {
     const nameEn = newItemForm.nameEn.trim();
@@ -264,10 +421,13 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
         subtotal,
         discount: 0,
         charges: 0,
-        totalAmount: subtotal,
-        paidAmount: isCashMode ? subtotal : 0,
+        vatAmount: isCashMode ? vatAmount : undefined,
+        totalAmount: isCashMode ? Number((subtotal + vatAmount).toFixed(2)) : subtotal,
+        paidAmount: isCashMode ? Number((subtotal + vatAmount).toFixed(2)) : 0,
         dueAmount: 0,
         paymentMethod: 'Cash',
+        paymentVerified: isCashMode ? paymentVerified : undefined,
+        attachments: isCashMode && attachments.length > 0 ? attachments : undefined,
         status: isCashMode ? 'received' : 'requisition',
         warehouseTo: locationName || warehouses[0],
         challanNo: isCashMode && cleanedInvoice ? cleanedInvoice : undefined,
@@ -305,146 +465,59 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
     }
   };
 
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="bg-[#f2f2f2] -mx-4 sm:-mx-6 -my-4 sm:-my-6 px-5 sm:px-7 py-5 min-h-[calc(100vh-110px)] flex flex-col"
-    >
-      {/* Top Title Row — exact clean flat style from reference screenshots */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-        <h1 className="text-[22px] font-semibold tracking-tight text-[#2b2d30] leading-tight">
-          {isCashMode
-            ? language === 'bn'
-              ? 'Purchase Requisition - New : নগদ ক্রয় Cash purchases'
-              : 'Purchase Requisition - New : Cash purchases'
-            : language === 'bn'
-              ? 'Purchase Requisition - New'
-              : 'Purchase Requisition - New'}
-        </h1>
+  if (!isCashMode) {
+    return (
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="rounded-[4px] border border-slate-200 bg-white shadow-xs px-5 sm:px-7 py-6 space-y-5">
+          {/* Heading */}
+          <h1 className="text-[22px] sm:text-[24px] font-medium text-[#2c3035] tracking-tight leading-tight">
+            Purchase Requisition - New
+          </h1>
 
-        <div className="flex items-center gap-2 shrink-0">
-          {isCashMode && (
-            <button
-              type="button"
-              onClick={() => setShowQuickAdd((prev) => !prev)}
-              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-[3px] border border-[#b5bbc4] bg-white text-[#2b2d30] hover:bg-slate-50 transition-colors"
+          {errorMsg && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-[3px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-900"
             >
-              <Plus className="w-3.5 h-3.5" />
-              <span>{language === 'bn' ? 'নতুন আইটেম' : 'New Item'}</span>
-            </button>
+              {errorMsg}
+            </div>
           )}
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-[3px] border border-[#b5bbc4] bg-white text-[#2b2d30] hover:bg-slate-50 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>{language === 'bn' ? 'ফিরুন' : 'Back'}</span>
-          </button>
-        </div>
-      </div>
 
-      {errorMsg && (
-        <div className="mb-4 px-3 py-2 rounded-[3px] bg-rose-50 border border-rose-300 text-xs font-medium text-rose-900">
-          {errorMsg}
-        </div>
-      )}
-
-      {/* Top Fields — flush on #f2f2f2 canvas, NO inner card box */}
-      {isCashMode ? (
-        <div className="space-y-4 mb-6">
-          <div className="space-y-3 max-w-[330px]">
-            <div>
-              <label className="block text-[12px] font-normal text-[#4b5563] mb-1">
-                Subject
-              </label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Subject"
-                aria-label="Subject"
-                className="w-full h-[38px] px-3 text-[13px] bg-transparent border border-[#9aa0a6] rounded-[3px] text-[#202124] placeholder:text-[#70757a] focus:outline-none focus:border-[#153E75]"
-                required
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-normal text-[#4b5563] mb-1">
-                Invoice No.
-              </label>
-              <input
-                type="text"
-                value={invoiceNo}
-                onChange={(e) => setInvoiceNo(e.target.value)}
-                placeholder="0"
-                aria-label="Invoice No."
-                className="w-full h-[38px] px-3 text-[13px] font-mono-num bg-transparent border border-[#9aa0a6] rounded-[3px] text-[#202124] placeholder:text-[#70757a] focus:outline-none focus:border-[#153E75]"
-              />
-            </div>
-          </div>
-
-          {/* Location Name & Search row matching Cash Purchase screenshot */}
-          <div className="flex flex-wrap items-center gap-6 pt-3">
-            <div className="relative w-full sm:w-[360px]">
-              <label className="absolute -top-2 left-2.5 px-1 bg-[#f2f2f2] text-[11px] font-normal text-[#6b7280] z-10 pointer-events-none">
-                Location Name
-              </label>
-              <select
-                value={locationName}
-                onChange={(e) => setLocationName(e.target.value)}
-                aria-label="Location Name"
-                className="w-full h-[42px] px-3 text-[14px] bg-transparent border border-[#b0b5bc] rounded-[3px] text-[#202124] focus:outline-none focus:border-[#153E75]"
-              >
-                {warehouses.map((w) => (
-                  <option key={w} value={w}>
-                    {w}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-[270px] h-[42px] px-3 bg-transparent border border-[#b0b5bc] rounded-[3px] focus-within:border-[#153E75]">
-              <Search className="w-4 h-4 text-[#6b7280] shrink-0" />
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search"
-                aria-label="Search cash purchase items"
-                className="w-full text-[13px] bg-transparent focus:outline-none text-[#202124] placeholder:text-[#80868b]"
-              />
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-5 mb-6">
-          {/* Standard PRN: Single Subject input matching Vairsa screenshot */}
-          <div className="max-w-[330px]">
-            <label className="block text-[12px] font-normal text-[#4b5563] mb-1">
+          {/* Subject Field */}
+          <div className="max-w-[270px]">
+            <label
+              htmlFor="prn-subject-input"
+              className="block text-[12px] font-medium text-slate-600 mb-1.5"
+            >
               Subject
             </label>
             <input
+              id="prn-subject-input"
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               placeholder="Purchase Requisition"
               aria-label="Subject"
-              className="w-full h-[38px] px-3 text-[13px] bg-transparent border border-[#9aa0a6] rounded-[3px] text-[#202124] placeholder:text-[#70757a] focus:outline-none focus:border-[#153E75]"
+              className="w-full h-[40px] px-3 text-[13px] bg-white border border-slate-300 rounded-[4px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B739E]"
               required
             />
           </div>
 
-          {/* Standard PRN: Location Name + Search + SEARCH + SHOW ALL */}
-          <div className="flex flex-wrap items-center gap-4 pt-1">
-            <div className="relative w-full sm:w-[360px]">
-              <label className="absolute -top-2 left-2.5 px-1 bg-[#f2f2f2] text-[11px] font-normal text-[#6b7280] z-10 pointer-events-none">
+          {/* Location Name + Search + SEARCH + SHOW ALL */}
+          <div className="flex flex-wrap items-center gap-3.5 pt-2">
+            <div className="relative w-full sm:w-[340px]">
+              <label
+                htmlFor="prn-location-select"
+                className="absolute -top-2 left-2.5 px-1 bg-white text-[11px] font-medium text-slate-500 z-10 pointer-events-none"
+              >
                 Location Name
               </label>
               <select
+                id="prn-location-select"
                 value={locationName}
                 onChange={(e) => setLocationName(e.target.value)}
                 aria-label="Location Name"
-                className="w-full h-[42px] px-3 text-[14px] bg-transparent border border-[#b0b5bc] rounded-[3px] text-[#202124] focus:outline-none focus:border-[#153E75]"
+                className="w-full h-[44px] px-3 text-[14px] bg-white border border-slate-300 rounded-[4px] text-slate-900 focus:outline-none focus:border-[#0B739E] cursor-pointer"
               >
                 {warehouses.map((w) => (
                   <option key={w} value={w}>
@@ -454,30 +527,29 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
               </select>
             </div>
 
-            <div className="relative w-full sm:w-[270px]">
-              <label className="absolute -top-2 left-2.5 px-1 bg-[#f2f2f2] text-[11px] font-normal text-[#6b7280] z-10 pointer-events-none">
-                Search
-              </label>
-              <input
-                type="text"
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    setAppliedSearch(searchInput);
-                  }
-                }}
-                placeholder="Search"
-                aria-label="Search purchase requisition items"
-                className="w-full h-[42px] px-3 text-[13px] bg-transparent border border-[#b0b5bc] rounded-[3px] text-[#202124] placeholder:text-[#9ca3af] focus:outline-none focus:border-[#153E75]"
-              />
-            </div>
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  setAppliedSearch(searchInput);
+                  setPage(0);
+                }
+              }}
+              placeholder="Search"
+              aria-label="Search purchase requisition items"
+              className="w-full sm:w-[220px] h-[44px] px-3.5 text-[13px] bg-white border border-slate-300 rounded-[4px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B739E]"
+            />
 
             <button
               type="button"
-              onClick={() => setAppliedSearch(searchInput)}
-              className="inline-flex items-center gap-1.5 h-[42px] px-4 text-[12px] font-semibold tracking-wide uppercase rounded-[3px] bg-[#0F3C78] hover:bg-[#0B2D5C] text-white transition-colors whitespace-nowrap"
+              onClick={() => {
+                setAppliedSearch(searchInput);
+                setPage(0);
+              }}
+              className="inline-flex items-center gap-1.5 h-[40px] px-4 text-[12px] font-semibold tracking-wide uppercase rounded-[3px] bg-[#0B739E] hover:bg-[#085E82] text-white transition-colors shadow-xs whitespace-nowrap"
             >
               <Search className="w-3.5 h-3.5" />
               <span>SEARCH</span>
@@ -485,263 +557,606 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
 
             <button
               type="button"
+              disabled={!hasAppliedSearch}
               onClick={() => {
                 setSearchInput('');
                 setAppliedSearch('');
+                setPage(0);
               }}
-              className="inline-flex items-center gap-1.5 h-[42px] px-4 text-[12px] font-semibold tracking-wide uppercase rounded-[3px] bg-[#E2E6EC] hover:bg-[#D5DBE3] text-[#7A8494] transition-colors whitespace-nowrap"
+              className={`inline-flex items-center gap-1.5 h-[40px] px-4 text-[12px] font-semibold tracking-wide uppercase rounded-[3px] transition-colors whitespace-nowrap ${
+                hasAppliedSearch
+                  ? 'bg-slate-600 hover:bg-slate-700 text-white shadow-xs cursor-pointer'
+                  : 'bg-[#DFDFDF] text-[#9E9E9E] cursor-not-allowed'
+              }`}
             >
-              <Filter className="w-3.5 h-3.5" />
+              <FilterX className="w-3.5 h-3.5" />
               <span>SHOW ALL</span>
             </button>
           </div>
-        </div>
-      )}
 
-      {/* Optional Inline Quick Add New Item panel for Cash Purchase */}
-      {isCashMode && showQuickAdd && (
-        <div className="mb-4 bg-white border border-[#b5bbc4] rounded-[3px] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-slate-900">
-              {language === 'bn'
-                ? 'নতুন আইটেম তৈরি করুন (POS, Inventory ও সকল লিস্টে যুক্ত হবে)'
-                : 'Add New Item (Syncs directly to POS Sell List, Inventory & Barcodes)'}
-            </h3>
-            <button
-              type="button"
-              onClick={() => setShowQuickAdd(false)}
-              className="p-1 text-slate-500 hover:text-slate-900"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <input
-              type="text"
-              placeholder="Item Name (EN) *"
-              value={newItemForm.nameEn}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, nameEn: e.target.value }))}
-              className="erp-input text-xs"
-            />
-            <input
-              type="text"
-              placeholder="Other Lang. Name"
-              value={newItemForm.nameBn}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, nameBn: e.target.value }))}
-              className="erp-input text-xs"
-            />
-            <input
-              type="text"
-              placeholder="Category"
-              value={newItemForm.category}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, category: e.target.value }))}
-              className="erp-input text-xs"
-            />
-            <input
-              type="text"
-              placeholder="UOM (e.g. PCS, KG)"
-              value={newItemForm.baseUnit}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, baseUnit: e.target.value }))}
-              className="erp-input text-xs"
-            />
-            <input
-              type="number"
-              min={0}
-              step="any"
-              placeholder="Buy Price"
-              value={newItemForm.purchasePrice}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, purchasePrice: e.target.value }))}
-              className="erp-input text-xs font-mono-num"
-            />
-            <input
-              type="number"
-              min={0}
-              step="any"
-              placeholder="Sell Price (POS)"
-              value={newItemForm.sellingPrice}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, sellingPrice: e.target.value }))}
-              className="erp-input text-xs font-mono-num"
-            />
-            <input
-              type="number"
-              min={1}
-              step="any"
-              placeholder="Initial Qty"
-              value={newItemForm.initialQty}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, initialQty: e.target.value }))}
-              className="erp-input text-xs font-mono-num"
-            />
-            <input
-              type="date"
-              value={newItemForm.expiryDate}
-              onChange={(e) => setNewItemForm((f) => ({ ...f, expiryDate: e.target.value }))}
-              className="erp-input text-xs font-mono-num"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowQuickAdd(false)}
-              className="erp-btn-secondary py-1.5 text-xs"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={quickAddBusy || !newItemForm.nameEn.trim()}
-              onClick={handleQuickAddItem}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-[3px] bg-[#0F3C78] hover:bg-[#0B2D5C] text-white disabled:opacity-50"
-            >
-              {quickAddBusy ? 'Adding...' : 'Add to Cash Purchase'}
-            </button>
-          </div>
-        </div>
-      )}
+          {/* Elevated Inner Table Card matching Screenshot 1 & 2 */}
+          <div className="rounded-[4px] border border-slate-200 bg-white shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[13px] border-collapse">
+                <thead className="bg-white border-b border-slate-200 text-slate-800">
+                  <tr>
+                    <th className="px-3.5 py-3 font-medium leading-snug whitespace-nowrap w-[86px]">
+                      Item
+                      <br />
+                      No
+                    </th>
+                    <th className="px-3.5 py-3 font-medium leading-snug whitespace-nowrap min-w-[130px]">
+                      Category
+                      <br />
+                      Name
+                    </th>
+                    <th className="px-3.5 py-3 font-medium leading-snug min-w-[160px]">
+                      Item Name
+                    </th>
+                    <th className="px-3.5 py-3 font-medium leading-snug min-w-[160px]">
+                      Item Name (Other
+                      <br />
+                      Lang.)
+                    </th>
+                    <th className="px-3.5 py-3 font-medium leading-snug whitespace-nowrap w-[95px]">
+                      Packing
+                      <br />
+                      Size
+                    </th>
+                    <th className="px-3.5 py-3 font-medium whitespace-nowrap w-[82px]">UOM</th>
+                    <th className="px-3.5 py-3 font-medium leading-snug w-[124px]">
+                      <button
+                        type="button"
+                        onClick={() => setSortQtyDesc((prev) => !prev)}
+                        className="inline-flex items-center gap-1.5 hover:text-slate-950 text-left"
+                      >
+                        <span className="leading-snug">
+                          Qty
+                          <br />
+                          Requested
+                        </span>
+                        {sortQtyDesc ? (
+                          <ArrowDown className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                        ) : (
+                          <ArrowUp className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                        )}
+                      </button>
+                    </th>
+                    <th className="px-3.5 py-3 font-medium whitespace-nowrap min-w-[210px]">
+                      Remark
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {pagedRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-12 text-center text-slate-500 text-xs">
+                        {language === 'bn'
+                          ? 'কোনো পণ্য পাওয়া যায়নি।'
+                          : 'No matching catalog items found.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    pagedRows.map((p, idx) => {
+                      const itemNo = formatCashPurchaseItemId(p, page * rowsPerPage + idx);
+                      const packSize = getPackingSizeLabel(p);
+                      const convUnits = Object.keys(getEffectiveUnitConversions(p));
+                      const chosenUom = uomMap[p.id] || p.baseUnit || convUnits[0] || 'PCS';
+                      const hasQty = Number(qtyMap[p.id] || 0) > 0;
 
-      {/* Flush Spreadsheet Table directly on #f2f2f2 canvas — exact screenshot match */}
-      <div className="flex-1 overflow-x-auto">
-        <table className="w-full text-left text-[12px] border-collapse">
-          <thead className="sticky top-0 z-10 bg-[#f2f2f2] border-b border-[#d4d8df] text-[#3c4043]">
-            <tr>
-              <th className="px-2 py-2.5 font-medium whitespace-nowrap">
-                {isCashMode ? 'Item Id' : 'Item No'}
-              </th>
-              <th className="px-2 py-2.5 font-medium leading-tight max-w-[115px]">
-                Category Name
-              </th>
-              <th className="px-2 py-2.5 font-medium leading-tight min-w-[125px]">
-                Item Name
-              </th>
-              <th className="px-2 py-2.5 font-medium leading-tight min-w-[115px]">
-                Item Name (Other Lang.)
-              </th>
-              <th className="px-2 py-2.5 font-medium leading-tight whitespace-nowrap">
-                Packing Size
-              </th>
-              <th className="px-2 py-2.5 font-medium whitespace-nowrap">UOM</th>
-              <th className="px-2 py-2.5 font-medium leading-tight">
+                      return (
+                        <tr
+                          key={p.id}
+                          className={`transition-colors ${
+                            hasQty ? 'bg-emerald-50/45' : 'bg-white hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <td className="px-3.5 py-3 font-mono-num text-[12.5px] text-slate-800 whitespace-nowrap">
+                            {itemNo}
+                          </td>
+                          <td className="px-3.5 py-3 text-[12.5px] text-slate-700 leading-snug">
+                            {p.category || 'General'}
+                          </td>
+                          <td className="px-3.5 py-3 text-[13px] text-slate-900 leading-snug">
+                            {p.nameEn}
+                          </td>
+                          <td
+                            dir="auto"
+                            className="px-3.5 py-3 text-[12.5px] text-slate-700 leading-snug"
+                          >
+                            {p.nameBn || '—'}
+                          </td>
+                          <td className="px-3.5 py-3 text-[12.5px] text-slate-700 font-mono-num whitespace-nowrap">
+                            {packSize}
+                          </td>
+                          <td className="px-3.5 py-3 whitespace-nowrap">
+                            {convUnits.length > 1 ? (
+                              <select
+                                value={chosenUom}
+                                onChange={(e) =>
+                                  setUomMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                                }
+                                aria-label={`UOM for ${p.nameEn}`}
+                                className="px-1 py-0.5 text-[12.5px] border border-transparent hover:border-slate-300 rounded-[2px] bg-transparent text-slate-800 focus:outline-none focus:border-[#0B739E] focus:bg-white cursor-pointer"
+                              >
+                                {convUnits.map((u) => (
+                                  <option key={u} value={u}>
+                                    {u}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="text-[12.5px] text-slate-800">{chosenUom}</span>
+                            )}
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              value={qtyMap[p.id] ?? ''}
+                              placeholder="0"
+                              aria-label={`Qty Requested for ${p.nameEn}`}
+                              onChange={(e) =>
+                                setQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              className={`w-[100px] h-[30px] px-2 text-[13px] text-center font-mono-num bg-[#FAFCE1] border rounded-[1px] text-slate-900 placeholder:text-slate-700 focus:outline-none focus:border-[#0B739E] focus:ring-1 focus:ring-[#0B739E]/30 ${
+                                hasQty ? 'border-emerald-600 font-semibold' : 'border-[#C5C7AE]'
+                              }`}
+                            />
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <input
+                              type="text"
+                              value={remarkMap[p.id] ?? ''}
+                              aria-label={`Remark for ${p.nameEn}`}
+                              onChange={(e) =>
+                                setRemarkMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              className="w-full min-w-[180px] h-[30px] px-2.5 text-[13px] bg-[#FAFCE1] border border-[#C5C7AE] rounded-[1px] text-slate-900 focus:outline-none focus:border-[#0B739E] focus:ring-1 focus:ring-[#0B739E]/30"
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination Footer matching Screenshot 2 */}
+            <div className="border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-end gap-5 text-[13px] text-slate-700 bg-white">
+              <div className="flex items-center gap-2">
+                <span>Rows per page:</span>
+                <select
+                  value={rowsPerPage}
+                  aria-label="Rows per page"
+                  onChange={(e) => {
+                    setRowsPerPage(Number(e.target.value));
+                    setPage(0);
+                  }}
+                  className="bg-transparent text-slate-900 font-medium pr-1 py-0.5 focus:outline-none cursor-pointer"
+                >
+                  {[10, 25, 50, 100].map((opt) => (
+                    <option key={opt} value={opt}>
+                      {opt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="font-mono-num text-slate-800 whitespace-nowrap">
+                {pageRangeStart}-{pageRangeEnd} of {rows.length}
+              </span>
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setSortQtyDesc((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 hover:text-slate-950 text-left"
+                  disabled={page === 0}
+                  onClick={() => setPage(0)}
+                  aria-label="First page"
+                  className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
                 >
-                  <span className="leading-tight">
-                    Qty
-                    <br />
-                    Requested
-                  </span>
-                  <span aria-hidden="true" className="text-[12px] text-[#3c4043]">
-                    {sortQtyDesc ? '↓' : '↑'}
-                  </span>
+                  <ChevronsLeft className="w-4 h-4" />
                 </button>
-              </th>
-              {isCashMode && (
-                <>
-                  <th className="px-2 py-2.5 font-medium whitespace-nowrap">Price</th>
-                  <th className="px-2 py-2.5 font-medium whitespace-nowrap">Expiry Date</th>
-                </>
-              )}
-              <th className="px-2 py-2.5 font-medium whitespace-nowrap">
-                {isCashMode ? 'Remarks' : 'Remark'}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#dcdfe4]">
-            {rows.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={isCashMode ? 10 : 8}
-                  className="px-4 py-12 text-center text-[#5f6368]"
+                <button
+                  type="button"
+                  disabled={page === 0}
+                  onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+                  aria-label="Previous page"
+                  className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
                 >
-                  {language === 'bn'
-                    ? 'কোনো পণ্য পাওয়া যায়নি।'
-                    : 'No matching catalog items found.'}
-                </td>
-              </tr>
-            ) : (
-              rows.map((p, idx) => {
-                const itemNo = formatCashPurchaseItemId(p, idx);
-                const packSize = getPackingSizeLabel(p);
-                const convUnits = Object.keys(getEffectiveUnitConversions(p));
-                const chosenUom = uomMap[p.id] || p.baseUnit || convUnits[0] || 'PCS';
-                const hasQty = Number(qtyMap[p.id] || 0) > 0;
-                const priceValue =
-                  priceMap[p.id] !== undefined
-                    ? priceMap[p.id]
-                    : String(p.purchasePrice ?? 0);
-                const expiryValue = expiryMap[p.id] ?? p.expiryDate ?? today;
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages - 1}
+                  onClick={() => setPage((prev) => Math.min(totalPages - 1, prev + 1))}
+                  aria-label="Next page"
+                  className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages - 1}
+                  onClick={() => setPage(totalPages - 1)}
+                  aria-label="Last page"
+                  className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
+                >
+                  <ChevronsRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
 
-                return (
-                  <tr
-                    key={p.id}
-                    className={`transition-colors ${
-                      hasQty ? 'bg-[#e7f4ea]' : 'bg-transparent hover:bg-[#e9ecef]/60'
-                    }`}
-                  >
-                    <td className="px-2 py-2.5 font-mono-num text-[11.5px] text-[#3c4043] whitespace-nowrap">
-                      {itemNo}
-                    </td>
-                    <td className="px-2 py-2.5 text-[11.5px] text-[#3c4043] leading-snug max-w-[115px]">
-                      {p.category || 'General'}
-                    </td>
-                    <td className="px-2 py-2.5 text-[12px] text-[#202124] leading-snug">
-                      {p.nameEn}
-                    </td>
-                    <td className="px-2 py-2.5 text-[11.5px] text-[#3c4043] leading-snug">
-                      {p.nameBn || '—'}
-                    </td>
-                    <td className="px-2 py-2.5 text-[11.5px] text-[#3c4043] font-mono-num whitespace-nowrap">
-                      {packSize}
-                    </td>
-                    <td className="px-2 py-2.5 whitespace-nowrap">
-                      {convUnits.length > 1 ? (
-                        <select
-                          value={chosenUom}
-                          onChange={(e) =>
-                            setUomMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                          }
-                          aria-label={`UOM for ${p.nameEn}`}
-                          className="px-1 py-0.5 text-[11.5px] border border-transparent hover:border-[#b0b5bc] rounded-[2px] bg-transparent text-[#202124] focus:outline-none focus:border-[#153E75] focus:bg-white cursor-pointer"
-                        >
-                          {convUnits.map((u) => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
-                          ))}
-                        </select>
+        {/* Bottom-left SAVE & EXIT buttons matching Screenshot 2 */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[3px] bg-[#4B8B5C] hover:bg-[#3F784E] text-white text-[12px] font-bold tracking-wide uppercase shadow-sm disabled:opacity-60 transition-colors"
+            >
+              <MousePointerClick className="w-4 h-4" />
+              <span>{busy ? 'SAVING...' : 'SAVE'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBack}
+              className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[3px] bg-[#C8431B] hover:bg-[#AD3815] text-white text-[12px] font-bold tracking-wide uppercase shadow-sm transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>EXIT</span>
+            </button>
+          </div>
+          {cashEntries.length > 0 && (
+            <span className="text-xs font-mono-num text-slate-600">
+              {cashEntries.length} item(s) selected · Est. {formatBDT(estimatedTotal, language)}
+            </span>
+          )}
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="rounded-[4px] border border-slate-200 bg-white shadow-xs px-5 sm:px-7 py-6 space-y-5">
+        {/* Heading Row */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-[22px] sm:text-[24px] font-medium text-[#2c3035] tracking-tight leading-tight">
+            Purchase Requisition - New : <span dir="rtl">مشتريات نقدية</span> Cash purchases
+          </h1>
+          <button
+            type="button"
+            onClick={() => setShowQuickAdd((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 h-[34px] px-3 text-xs font-medium rounded-[4px] border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition-colors shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{language === 'bn' ? 'নতুন আইটেম' : 'New Item'}</span>
+          </button>
+        </div>
+
+        {errorMsg && (
+          <div
+            role="alert"
+            className="px-3.5 py-2.5 rounded-[4px] bg-rose-50 border border-rose-200 text-xs font-medium text-rose-900"
+          >
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Stacked Subject & Invoice No. Fields */}
+        <div className="space-y-3 max-w-[330px]">
+          <div>
+            <label
+              htmlFor="cash-subject-input"
+              className="block text-[12px] font-medium text-slate-600 mb-1"
+            >
+              Subject
+            </label>
+            <input
+              id="cash-subject-input"
+              type="text"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Subject"
+              aria-label="Subject"
+              className="w-full h-[40px] px-3 text-[13px] bg-white border border-slate-300 rounded-[4px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B739E]"
+              required
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="cash-invoice-input"
+              className="block text-[12px] font-medium text-slate-600 mb-1"
+            >
+              Invoice No.
+            </label>
+            <input
+              id="cash-invoice-input"
+              type="text"
+              value={invoiceNo}
+              onChange={(e) => setInvoiceNo(e.target.value)}
+              placeholder="0"
+              aria-label="Invoice No."
+              className="w-full h-[40px] px-3 text-[13px] font-mono-num bg-white border border-slate-300 rounded-[4px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-[#0B739E]"
+            />
+          </div>
+        </div>
+
+        {/* Location Name + Search Bar */}
+        <div className="flex flex-wrap items-center gap-4 pt-2">
+          <div className="relative w-full sm:w-[440px]">
+            <label
+              htmlFor="cash-location-select"
+              className="absolute -top-2 left-2.5 px-1 bg-white text-[11px] font-medium text-slate-500 z-10 pointer-events-none"
+            >
+              Location Name
+            </label>
+            <select
+              id="cash-location-select"
+              value={locationName}
+              onChange={(e) => setLocationName(e.target.value)}
+              aria-label="Location Name"
+              className="w-full h-[44px] px-3 text-[14px] bg-white border border-slate-300 rounded-[4px] text-slate-900 focus:outline-none focus:border-[#0B739E] cursor-pointer"
+            >
+              {warehouses.map((w) => (
+                <option key={w} value={w}>
+                  {w}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2 w-full sm:w-[340px] h-[44px] px-3 bg-white border border-slate-300 rounded-[4px] focus-within:border-[#0B739E]">
+            <Search className="w-4 h-4 text-[#4338CA] shrink-0" />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search"
+              aria-label="Search cash purchase items"
+              className="w-full text-[13px] bg-transparent focus:outline-none text-slate-900 placeholder:text-slate-400"
+            />
+          </div>
+        </div>
+
+        {/* Optional Quick Add New Item Panel */}
+        {showQuickAdd && (
+          <div className="rounded-[4px] border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-semibold text-slate-900">
+                {language === 'bn'
+                  ? 'নতুন আইটেম তৈরি করুন (POS, Inventory ও সকল লিস্টে যুক্ত হবে)'
+                  : 'Add New Item (Syncs directly to POS Sell List, Inventory & Barcodes)'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowQuickAdd(false)}
+                className="p-1 text-slate-500 hover:text-slate-900"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <input
+                type="text"
+                placeholder="Item Name (EN) *"
+                value={newItemForm.nameEn}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, nameEn: e.target.value }))}
+                className="erp-input text-xs bg-white"
+              />
+              <input
+                type="text"
+                placeholder="Other Lang. Name"
+                value={newItemForm.nameBn}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, nameBn: e.target.value }))}
+                className="erp-input text-xs bg-white"
+              />
+              <input
+                type="text"
+                placeholder="Category"
+                value={newItemForm.category}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, category: e.target.value }))}
+                className="erp-input text-xs bg-white"
+              />
+              <input
+                type="text"
+                placeholder="UOM (e.g. PCS, KG)"
+                value={newItemForm.baseUnit}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, baseUnit: e.target.value }))}
+                className="erp-input text-xs bg-white"
+              />
+              <input
+                type="number"
+                min={0}
+                step="any"
+                placeholder="Buy Price"
+                value={newItemForm.purchasePrice}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, purchasePrice: e.target.value }))}
+                className="erp-input text-xs font-mono-num bg-white"
+              />
+              <input
+                type="number"
+                min={0}
+                step="any"
+                placeholder="Sell Price (POS)"
+                value={newItemForm.sellingPrice}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, sellingPrice: e.target.value }))}
+                className="erp-input text-xs font-mono-num bg-white"
+              />
+              <input
+                type="number"
+                min={1}
+                step="any"
+                placeholder="Initial Qty"
+                value={newItemForm.initialQty}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, initialQty: e.target.value }))}
+                className="erp-input text-xs font-mono-num bg-white"
+              />
+              <input
+                type="date"
+                value={newItemForm.expiryDate}
+                onChange={(e) => setNewItemForm((f) => ({ ...f, expiryDate: e.target.value }))}
+                className="erp-input text-xs font-mono-num bg-white"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowQuickAdd(false)}
+                className="erp-btn-secondary py-1.5 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={quickAddBusy || !newItemForm.nameEn.trim()}
+                onClick={handleQuickAddItem}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-[3px] bg-[#0B739E] hover:bg-[#085E82] text-white disabled:opacity-50"
+              >
+                {quickAddBusy ? 'Adding...' : 'Add to Cash Purchase'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Elevated Cash Purchase Table Card */}
+        <div className="rounded-[4px] border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[12.5px] border-collapse">
+              <thead className="bg-white border-b border-slate-200 text-slate-800">
+                <tr>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap w-[84px]">Item No</th>
+                  <th className="px-3 py-3 font-medium leading-snug min-w-[110px]">
+                    Category
+                    <br />
+                    Name
+                  </th>
+                  <th className="px-3 py-3 font-medium leading-snug min-w-[180px]">Item Name</th>
+                  <th className="px-3 py-3 font-medium leading-snug min-w-[170px]">
+                    Item Name (Other Lang.)
+                  </th>
+                  <th className="px-3 py-3 font-medium leading-snug whitespace-nowrap min-w-[96px]">
+                    Packing Size
+                  </th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap w-[72px]">UOM</th>
+                  <th className="px-3 py-3 font-medium leading-snug w-[112px]">
+                    <button
+                      type="button"
+                      onClick={() => setSortQtyDesc((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 hover:text-slate-950 text-left"
+                    >
+                      <span className="leading-snug">
+                        Qty
+                        <br />
+                        Requested
+                      </span>
+                      {sortQtyDesc ? (
+                        <ArrowDown className="w-3.5 h-3.5 text-slate-700 shrink-0" />
                       ) : (
-                        <span className="text-[11.5px] text-[#202124]">{chosenUom}</span>
+                        <ArrowUp className="w-3.5 h-3.5 text-slate-700 shrink-0" />
                       )}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap w-[84px]">Price</th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap w-[142px]">
+                    Expiry Date
+                  </th>
+                  <th className="px-3 py-3 font-medium whitespace-nowrap min-w-[165px]">Remark</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {pagedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="px-4 py-12 text-center text-slate-500 text-xs">
+                      {language === 'bn'
+                        ? 'কোনো পণ্য পাওয়া যায়নি।'
+                        : 'No matching catalog items found.'}
                     </td>
-                    <td className="px-2 py-2.5">
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        value={qtyMap[p.id] ?? ''}
-                        placeholder="0"
-                        aria-label={`Qty Requested for ${p.nameEn}`}
-                        onChange={(e) =>
-                          setQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                        }
-                        className={
-                          isCashMode
-                            ? `w-[82px] h-[34px] px-2 text-[12px] font-mono-num bg-transparent border rounded-[1px] focus:outline-none focus:bg-white focus:border-[#153E75] ${
-                                hasQty
-                                  ? 'border-emerald-700 font-semibold text-emerald-950 bg-white'
-                                  : 'border-[#6f7782] text-[#202124] placeholder:text-[#202124]'
-                              }`
-                            : `w-[88px] h-[34px] px-2 text-[12px] text-center font-mono-num bg-transparent border rounded-[2px] focus:outline-none focus:bg-white focus:border-[#153E75] ${
-                                hasQty
-                                  ? 'border-emerald-700 font-semibold text-emerald-950 bg-white'
-                                  : 'border-[#b8bec8] text-[#202124] placeholder:text-[#202124]'
-                              }`
-                        }
-                      />
-                    </td>
-                    {isCashMode && (
-                      <>
-                        <td className="px-2 py-2.5">
+                  </tr>
+                ) : (
+                  pagedRows.map((p, idx) => {
+                    const itemNo = formatCashPurchaseItemId(p, page * rowsPerPage + idx);
+                    const packSize = getPackingSizeLabel(p);
+                    const convUnits = Object.keys(getEffectiveUnitConversions(p));
+                    const chosenUom = uomMap[p.id] || p.baseUnit || convUnits[0] || 'PCS';
+                    const hasQty = Number(qtyMap[p.id] || 0) > 0;
+                    const priceValue =
+                      priceMap[p.id] !== undefined
+                        ? priceMap[p.id]
+                        : String(p.purchasePrice ?? 0);
+                    const expiryValue = expiryMap[p.id] ?? p.expiryDate ?? today;
+
+                    return (
+                      <tr
+                        key={p.id}
+                        className={`transition-colors ${
+                          hasQty ? 'bg-emerald-50/45' : 'bg-white hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 font-mono-num text-[12px] text-slate-800 whitespace-nowrap">
+                          {itemNo}
+                        </td>
+                        <td className="px-3 py-2.5 text-[12px] text-slate-700 leading-snug">
+                          {p.category || 'General'}
+                        </td>
+                        <td
+                          dir="auto"
+                          className="px-3 py-2.5 text-[12.5px] text-slate-900 leading-snug"
+                        >
+                          {p.nameEn}
+                        </td>
+                        <td
+                          dir="auto"
+                          className="px-3 py-2.5 text-[12px] text-slate-700 leading-snug"
+                        >
+                          {p.nameBn || '—'}
+                        </td>
+                        <td className="px-3 py-2.5 text-[12px] text-slate-700 font-mono-num whitespace-nowrap">
+                          {packSize}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {convUnits.length > 1 ? (
+                            <select
+                              value={chosenUom}
+                              onChange={(e) =>
+                                setUomMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                              }
+                              aria-label={`UOM for ${p.nameEn}`}
+                              className="px-1 py-0.5 text-[12px] border border-transparent hover:border-slate-300 rounded-[2px] bg-transparent text-slate-800 focus:outline-none focus:border-[#0B739E] focus:bg-white cursor-pointer"
+                            >
+                              {convUnits.map((u) => (
+                                <option key={u} value={u}>
+                                  {u}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="text-[12px] text-slate-800">{chosenUom}</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={qtyMap[p.id] ?? ''}
+                            placeholder="0"
+                            aria-label={`Qty Requested for ${p.nameEn}`}
+                            onChange={(e) =>
+                              setQtyMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className={`w-[96px] h-[34px] px-2 text-[12.5px] font-mono-num bg-[#DFF2E1] border rounded-[1px] text-slate-900 placeholder:text-slate-800 focus:outline-none focus:ring-1 focus:ring-emerald-600/40 ${
+                              hasQty ? 'border-emerald-800 font-semibold' : 'border-[#2E7D32]'
+                            }`}
+                          />
+                        </td>
+                        <td className="px-3 py-2">
                           <input
                             type="number"
                             min={0}
@@ -751,10 +1166,10 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
                             onChange={(e) =>
                               setPriceMap((prev) => ({ ...prev, [p.id]: e.target.value }))
                             }
-                            className="w-[62px] h-[28px] px-1.5 text-[11.5px] font-mono-num bg-[#F2C900] border border-[#8A7200] rounded-[1px] text-[#1a1a1a] focus:outline-none focus:ring-1 focus:ring-[#202124]"
+                            className="w-[62px] h-[28px] px-1.5 text-[12px] font-mono-num bg-[#FFFF00] border border-[#9E9B00] rounded-[1px] text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
                           />
                         </td>
-                        <td className="px-2 py-2.5">
+                        <td className="px-3 py-2">
                           <input
                             type="date"
                             value={expiryValue}
@@ -762,95 +1177,260 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
                             onChange={(e) =>
                               setExpiryMap((prev) => ({ ...prev, [p.id]: e.target.value }))
                             }
-                            className="w-[120px] h-[28px] px-1.5 text-[11px] font-mono-num bg-transparent border border-[#b0b5bc] rounded-[1px] text-[#202124] focus:outline-none focus:bg-white focus:border-[#153E75]"
+                            className="w-[128px] h-[28px] px-1.5 text-[11.5px] font-mono-num bg-[#FCF9DC] border border-[#BDB998] rounded-[1px] text-slate-900 focus:outline-none focus:border-[#0B739E]"
                           />
                         </td>
-                      </>
-                    )}
-                    <td className="px-2 py-2.5">
-                      <input
-                        type="text"
-                        value={remarkMap[p.id] ?? ''}
-                        placeholder={isCashMode ? '' : ''}
-                        aria-label={`Remarks for ${p.nameEn}`}
-                        onChange={(e) =>
-                          setRemarkMap((prev) => ({ ...prev, [p.id]: e.target.value }))
-                        }
-                        className={
-                          isCashMode
-                            ? 'w-full min-w-[90px] max-w-[140px] h-[28px] px-2 text-[11.5px] bg-transparent border border-[#b0b5bc] rounded-[1px] text-[#202124] focus:outline-none focus:bg-white focus:border-[#153E75]'
-                            : 'w-full min-w-[140px] h-[34px] px-2 text-[12px] bg-transparent border border-[#b8bec8] rounded-[2px] text-[#202124] focus:outline-none focus:bg-white focus:border-[#153E75]'
-                        }
-                      />
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                        <td className="px-3 py-2">
+                          <input
+                            type="text"
+                            value={remarkMap[p.id] ?? ''}
+                            aria-label={`Remark for ${p.nameEn}`}
+                            onChange={(e) =>
+                              setRemarkMap((prev) => ({ ...prev, [p.id]: e.target.value }))
+                            }
+                            className="w-full min-w-[140px] h-[28px] px-2 text-[12px] bg-[#FCF9DC] border border-[#BDB998] rounded-[1px] text-slate-900 focus:outline-none focus:border-[#0B739E]"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
 
-      {/* Clean Sticky Bottom Submit Bar */}
-      <div className="sticky bottom-0 mt-4 pt-3 pb-1 border-t border-[#d4d8df] bg-[#f2f2f2] flex flex-wrap items-center justify-between gap-3">
-        <div className="text-[12px] text-[#4b5563] font-mono-num">
-          {cashEntries.length > 0 ? (
-            <span>
-              <strong className="text-[#202124]">{cashEntries.length}</strong>{' '}
-              {isCashMode
-                ? language === 'bn'
-                  ? `টি পণ্য রিসিভ হবে · অটো PRN: ${nextAutoPrnPreview} · মোট:`
-                  : `item(s) · Auto PRN: ${nextAutoPrnPreview} · Total:`
-                : language === 'bn'
-                  ? 'টি পণ্য রিকুইজিশনে · আনুমানিক মোট:'
-                  : 'item(s) · Est. Total:'}{' '}
-              <strong className="text-[#0F3C78]">{formatBDT(estimatedTotal, language)}</strong>
+          {/* Pagination Footer */}
+          <div className="border-t border-slate-200 px-4 py-3 flex flex-wrap items-center justify-end gap-5 text-[13px] text-slate-700 bg-white">
+            <div className="flex items-center gap-2">
+              <span>Rows per page:</span>
+              <select
+                value={rowsPerPage}
+                aria-label="Rows per page"
+                onChange={(e) => {
+                  setRowsPerPage(Number(e.target.value));
+                  setPage(0);
+                }}
+                className="bg-transparent text-slate-900 font-medium pr-1 py-0.5 focus:outline-none cursor-pointer"
+              >
+                {[10, 25, 50, 100].map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <span className="font-mono-num text-slate-800 whitespace-nowrap">
+              {pageRangeStart}-{pageRangeEnd} of {rows.length}
             </span>
-          ) : (
-            <span>
-              {isCashMode
-                ? language === 'bn'
-                  ? `অটো PRN: ${nextAutoPrnPreview} — রিসিভ করলে আইটেম POS Sell list, Inventory ও সকল লিস্টে চলে যাবে।`
-                  : `Auto PRN: ${nextAutoPrnPreview} — Received items sync immediately to POS Sell list, Inventory & all lists.`
-                : language === 'bn'
-                  ? 'প্রয়োজনীয় পণ্যের ঘরে Qty Requested লিখে সাবমিট করুন।'
-                  : 'Enter Qty Requested on the items you need, then submit.'}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => setPage(0)}
+                aria-label="First page"
+                className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
+              >
+                <ChevronsLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={page === 0}
+                onClick={() => setPage((prev) => Math.max(0, prev - 1))}
+                aria-label="Previous page"
+                className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages - 1}
+                onClick={() => setPage((prev) => Math.min(totalPages - 1, prev + 1))}
+                aria-label="Next page"
+                className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages - 1}
+                onClick={() => setPage(totalPages - 1)}
+                aria-label="Last page"
+                className="p-1.5 rounded hover:bg-slate-100 text-slate-700 disabled:text-slate-300 disabled:hover:bg-transparent"
+              >
+                <ChevronsRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Inline Amount | VAT | Total Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1 pt-1">
+          <div className="flex flex-wrap items-center gap-3 text-[15px] font-mono-num">
+            <span className="font-semibold text-slate-900">
+              Amount: <span className="text-[#0000EE]">{formatCashSummaryNumber(estimatedTotal)}</span>
+              <span className="ml-2 font-normal text-slate-400">|</span>
             </span>
+            <span className="font-semibold text-slate-900">
+              VAT: <span className="text-[#0000EE]">{formatCashSummaryNumber(vatAmount)}</span>
+              <span className="ml-2 font-normal text-slate-400">|</span>
+            </span>
+            <span className="font-semibold text-slate-900">
+              Total: <span className="text-[#0000EE]">{formatCashSummaryNumber(cashGrandTotal)}</span>
+              <span className="ml-2 font-normal text-slate-400">|</span>
+            </span>
+          </div>
+          <span className="text-xs font-mono-num text-slate-500">
+            Auto PRN: <strong className="text-slate-700">{nextAutoPrnPreview}</strong>
+            {cashEntries.length > 0 ? ` · ${cashEntries.length} item(s)` : ''}
+          </span>
+        </div>
+
+        {/* Invoice & Receipt Photos Upload Card */}
+        <div className="rounded-[10px] border border-[#90CAF9] bg-white px-5 py-4 space-y-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 text-[14px] font-semibold text-[#1976D2]">
+              <Paperclip className="w-4 h-4 text-slate-500 shrink-0" />
+              <span>Invoice &amp; Receipt Photos</span>
+            </div>
+            <p className="text-[12px] text-slate-500">
+              Max 5 MB per file — Max 10 files — JPG, PNG, PDF
+            </p>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files) {
+                void handleAddAttachmentFiles(e.target.files);
+                e.target.value = '';
+              }
+            }}
+          />
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingFiles(true);
+            }}
+            onDragLeave={() => setIsDraggingFiles(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingFiles(false);
+              if (e.dataTransfer.files) {
+                void handleAddAttachmentFiles(e.dataTransfer.files);
+              }
+            }}
+            className={`w-full min-h-[112px] rounded-[8px] border-2 border-dashed flex flex-col items-center justify-center gap-1.5 px-4 py-6 transition-colors cursor-pointer ${
+              isDraggingFiles
+                ? 'border-[#1976D2] bg-sky-50'
+                : 'border-[#82C4F8] bg-white hover:bg-sky-50/40'
+            }`}
+          >
+            <Camera className="w-7 h-7 text-[#6CBCF7]" />
+            <span className="text-[13px] font-medium text-slate-600">
+              Click to add invoice photo
+            </span>
+            {attachments.length > 0 && (
+              <span className="text-[11px] font-mono-num text-slate-400">
+                {attachments.length} / {MAX_ATTACHMENT_FILES} attached
+              </span>
+            )}
+          </button>
+
+          {attachments.length > 0 && (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 pt-1">
+              {attachments.map((att) => {
+                const isImage = att.mimeType.startsWith('image/') && att.dataUrl;
+                return (
+                  <div
+                    key={att.id}
+                    className="relative group rounded-[6px] border border-slate-200 bg-slate-50 overflow-hidden flex flex-col"
+                  >
+                    <div className="h-20 bg-white flex items-center justify-center overflow-hidden border-b border-slate-100">
+                      {isImage ? (
+                        <img
+                          src={att.dataUrl}
+                          alt={att.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-1 text-slate-500">
+                          <FileText className="w-6 h-6 text-[#1976D2]" />
+                          <span className="text-[10px] font-semibold uppercase">PDF</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="px-2 py-1.5 min-w-0">
+                      <div className="text-[11px] font-medium text-slate-800 truncate" title={att.name}>
+                        {att.name}
+                      </div>
+                      <div className="text-[10px] font-mono-num text-slate-500">
+                        {formatAttachmentSize(att.sizeBytes)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(att.id)}
+                      aria-label={`Remove ${att.name}`}
+                      className="absolute top-1 right-1 p-1 rounded bg-white/90 text-rose-600 border border-slate-200 hover:bg-rose-50 shadow-xs"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
+      </div>
+
+      {/* Payment Verification Checkbox */}
+      <div className="px-1 pt-2">
+        <label className="inline-flex items-center gap-3 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={paymentVerified}
+            onChange={(e) => setPaymentVerified(e.target.checked)}
+            className="w-4 h-4 rounded-[2px] border-2 border-slate-600 accent-[#4B8B5C] cursor-pointer"
+          />
+          <span className="text-[14px] font-medium text-slate-800">
+            Payment has been verified
+          </span>
+        </label>
+      </div>
+
+      {/* Bottom-left SAVE & EXIT Buttons */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
         <div className="flex items-center gap-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[3px] bg-[#4B8B5C] hover:bg-[#3F784E] text-white text-[12px] font-bold tracking-wide uppercase shadow-sm disabled:opacity-60 transition-colors"
+          >
+            <MousePointerClick className="w-4 h-4" />
+            <span>{busy ? 'SAVING...' : 'SAVE'}</span>
+          </button>
           <button
             type="button"
             onClick={onBack}
-            className="h-[36px] px-4 text-[12px] font-medium rounded-[3px] border border-[#b0b5bc] bg-white text-[#202124] hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center gap-1.5 h-[38px] px-4 rounded-[3px] bg-[#C8431B] hover:bg-[#AD3815] text-white text-[12px] font-bold tracking-wide uppercase shadow-sm transition-colors"
           >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={busy || cashEntries.length === 0}
-            className={`inline-flex items-center gap-1.5 h-[36px] px-4 text-[12px] font-semibold rounded-[3px] text-white disabled:opacity-50 transition-colors whitespace-nowrap ${
-              isCashMode
-                ? 'bg-[#15803D] hover:bg-[#166534]'
-                : 'bg-[#0F3C78] hover:bg-[#0B2D5C]'
-            }`}
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>
-              {busy
-                ? language === 'bn'
-                  ? 'সংরক্ষণ হচ্ছে...'
-                  : 'Saving...'
-                : isCashMode
-                  ? language === 'bn'
-                    ? 'রিসিভ ও PRN তৈরি করুন'
-                    : 'Receive & Generate PRN'
-                  : language === 'bn'
-                    ? 'সাবমিট করুন'
-                    : 'Submit Purchase Requisition'}
-            </span>
+            <LogOut className="w-4 h-4" />
+            <span>EXIT</span>
           </button>
         </div>
+        {cashEntries.length > 0 && (
+          <span className="text-xs font-mono-num text-slate-600">
+            {cashEntries.length} item(s) ready · Auto PRN {nextAutoPrnPreview} · Total{' '}
+            {formatBDT(cashGrandTotal, language)}
+          </span>
+        )}
       </div>
     </form>
   );

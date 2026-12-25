@@ -157,18 +157,229 @@
   }
 }
 
+.print-only {
+  display: none;
+}
+
 @media print {
-  .no-print {
-    display: none !important;
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
   }
-  .print-only {
-    display: block !important;
+
+  *,
+  *::before,
+  *::after {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    transition: none !important;
   }
+
+  html,
   body {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
     background: #ffffff !important;
     color: #000000 !important;
   }
-  @page {
-    margin: 10mm;
+
+  #root {
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .no-print,
+  .erp-modal-overlay {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  /* When a printable modal/report portal is mounted, print ONLY the portal (zero background bleed, zero blank pages). */
+  body.has-print-modal > #root,
+  body:has(.print-portal-root) > #root {
+    display: none !important;
+  }
+
+  .print-portal-root {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .print-portal-root [data-print-overlay='true'] {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .print-portal-root [data-print-card='true'] {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  /* Unclip scrollable wrappers and sticky containers across all printable views */
+  .overflow-x-auto,
+  .overflow-y-auto,
+  .overflow-auto,
+  .overflow-hidden,
+  .print-portal-root .overflow-x-auto,
+  .print-portal-root .overflow-y-auto,
+  .print-portal-root .overflow-auto,
+  .print-portal-root .overflow-hidden {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .print-portal-root table,
+  main table {
+    width: 100% !important;
+    min-width: 0 !important;
+    border-collapse: collapse !important;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tfoot {
+    display: table-footer-group !important;
+  }
+
+  tr,
+  img,
+  svg,
+  .break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid !important;
+    page-break-after: avoid !important;
+  }
+
+  /* Compact sizing for wide ERP tables so zero columns clip off the right edge */
+  [data-print-sheet='grn-detail'] {
+    padding: 0 !important;
+  }
+
+  [data-print-sheet='grn-detail'] table {
+    font-size: 8.5px !important;
+    line-height: 1.25 !important;
+  }
+
+  [data-print-sheet='grn-detail'] th,
+  [data-print-sheet='grn-detail'] td {
+    padding: 4px 4px !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    word-break: break-word !important;
+  }
+
+  [data-print-sheet='pr-detail'] {
+    padding: 0 !important;
+  }
+
+  [data-print-sheet='pr-detail'] table {
+    font-size: 10px !important;
+    line-height: 1.3 !important;
+  }
+
+  [data-print-sheet='pr-detail'] th,
+  [data-print-sheet='pr-detail'] td {
+    padding: 5px 6px !important;
+    min-width: 0 !important;
+  }
+
+  [data-print-sheet='transfer-preview'] table {
+    font-size: 9.5px !important;
+    line-height: 1.28 !important;
+    min-width: 0 !important;
+  }
+
+  [data-print-sheet='transfer-preview'] th,
+  [data-print-sheet='transfer-preview'] td {
+    padding: 4px 5px !important;
+    word-break: break-word !important;
+  }
+
+  /* 80mm thermal slip sizing */
+  body[data-print-mode='thermal'] .print-portal-root [data-print-sheet='thermal'],
+  [data-print-sheet='thermal'] {
+    width: 76mm !important;
+    max-width: 76mm !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    border: none !important;
+  }
+
+  [data-print-sheet='finance-report'] {
+    padding: 0 !important;
+  }
+
+  [data-print-sheet='finance-report'] table {
+    font-size: 9.5px !important;
+    line-height: 1.28 !important;
+  }
+
+  [data-print-sheet='finance-report'] th,
+  [data-print-sheet='finance-report'] td {
+    padding: 4px 6px !important;
+  }
+
+  /* Neutralize dashboard card shadows and rounded edges when printing reports */
+  .erp-card {
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  /* Keep barcode stickers crisp on thermal printers */
+  body[data-print-mode='barcode-thermal'] .barcode-label-item {
+    width: 100% !important;
+    max-width: 58mm !important;
+    border-color: #94a3b8 !important;
+    padding: 4px 6px !important;
   }
 }

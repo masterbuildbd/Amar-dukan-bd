@@ -61,6 +61,7 @@ import {
   getDefaultConversionsForBase,
   STANDARD_UNITS,
 } from '../../lib/units';
+import { triggerPrint } from '../../lib/printUtils';
 import { InventoryLog, Product, Purchase } from '../../types';
 import { BarcodeCameraModal, BarcodeSvg, QrCodeImg } from '../BarcodeQr';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
@@ -1620,7 +1621,7 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {[...inventoryLogs]
-                      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
                       .slice(0, 60)
                       .map((log) => (
                         <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
@@ -1712,7 +1713,11 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
 
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    triggerPrint({
+                      mode: barcodeLabelLayout === 'thermal' ? 'barcode-thermal' : 'portrait',
+                    })
+                  }
                   disabled={printableLabels.length === 0}
                   className="erp-btn-dark"
                 >
@@ -1846,15 +1851,15 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
             <div
               className={
                 barcodeLabelLayout === 'thermal'
-                  ? 'flex flex-wrap gap-3'
-                  : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3'
+                  ? 'flex flex-wrap gap-3 print:gap-2'
+                  : 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 print:grid-cols-3 gap-3 print:gap-2'
               }
             >
               {printableLabels.map(({ key, product: labelProd }) => (
                 <div
                   key={key}
-                  className={`erp-card break-inside-avoid flex items-center justify-between gap-2.5 ${
-                    barcodeLabelLayout === 'thermal' ? 'w-[240px] p-2.5' : 'p-3.5'
+                  className={`erp-card barcode-label-item break-inside-avoid flex items-center justify-between gap-2.5 print:border-slate-400 print:shadow-none ${
+                    barcodeLabelLayout === 'thermal' ? 'w-[240px] p-2.5' : 'p-3.5 print:p-2.5'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -1901,7 +1906,7 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
 
       {/* ADD / EDIT PRODUCT MODAL */}
       {showModal && (
-        <div className="erp-modal-overlay">
+        <div className="erp-modal-overlay no-print">
           <div className="erp-modal-panel max-w-3xl space-y-4 my-8">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-semibold text-slate-900">

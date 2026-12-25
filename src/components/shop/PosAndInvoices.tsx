@@ -56,8 +56,10 @@ import {
   amountToInvoiceWords,
   formatInvoicePaymentStatus,
 } from '../../lib/invoiceFormatting';
+import { triggerPrint } from '../../lib/printUtils';
 import { Customer, PaymentMethod, Product, Sale, SaleItem } from '../../types';
 import { BarcodeCameraModal } from '../BarcodeQr';
+import { PrintPortal } from '../PrintPortal';
 import { InvoiceQrBlock } from './InvoiceQrBlock';
 
 interface CartRow {
@@ -144,12 +146,12 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
     const numQuery = q.replace(/^#/, '');
     return posEligible.filter(
       (p) =>
-        p.nameEn.toLowerCase().includes(q) ||
-        p.nameBn.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q) ||
-        p.barcode.toLowerCase().includes(q) ||
+        (p.nameEn || '').toLowerCase().includes(q) ||
+        (p.nameBn || '').toLowerCase().includes(q) ||
+        (p.code || '').toLowerCase().includes(q) ||
+        (p.barcode || '').toLowerCase().includes(q) ||
         (p.productNumber || '').toLowerCase().includes(numQuery) ||
-        p.category.toLowerCase().includes(q)
+        (p.category || '').toLowerCase().includes(q)
     );
   }, [posEligible, searchTerm]);
 
@@ -164,12 +166,12 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
     return customers
       .filter(
         (c) =>
-          c.name.toLowerCase().includes(q) ||
-          c.mobile.toLowerCase().includes(q) ||
+          (c.name || '').toLowerCase().includes(q) ||
+          (c.mobile || '').toLowerCase().includes(q) ||
           (c.whatsapp || '').toLowerCase().includes(q) ||
-          c.customerCode.toLowerCase().includes(q) ||
+          (c.customerCode || '').toLowerCase().includes(q) ||
           (c.villageAddress || '').toLowerCase().includes(q) ||
-          c.address.toLowerCase().includes(q) ||
+          (c.address || '').toLowerCase().includes(q) ||
           (c.nidNumber || '').toLowerCase().includes(q)
       )
       .slice(0, 10);
@@ -189,7 +191,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
     const q = invSearch.trim().toLowerCase();
     const sorted = [...sales]
       .filter((s) => !shop || !s.shopId || s.shopId === shop.id)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     if (!q) return sorted;
 
     if (foreignQrBlocked) {
@@ -206,16 +208,16 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
         return [];
       }
       return sorted.filter(
-        (s) => s.invoiceNumber.toLowerCase() === decrypted.i.toLowerCase()
+        (s) => (s.invoiceNumber || '').toLowerCase() === (decrypted.i || '').toLowerCase()
       );
     }
 
     return sorted.filter((s) => {
       const encCode = shop ? getSaleEncryptedCode(s, shop.shopCode).toLowerCase() : '';
       return (
-        s.invoiceNumber.toLowerCase().includes(q) ||
-        s.customerName.toLowerCase().includes(q) ||
-        s.customerMobile.toLowerCase().includes(q) ||
+        (s.invoiceNumber || '').toLowerCase().includes(q) ||
+        (s.customerName || '').toLowerCase().includes(q) ||
+        (s.customerMobile || '').toLowerCase().includes(q) ||
         (s.customerCode || '').toLowerCase().includes(q) ||
         (s.customerAddress || '').toLowerCase().includes(q) ||
         encCode.includes(q)
@@ -1652,8 +1654,13 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
         };
 
         return (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-2 sm:p-5 overflow-y-auto print:static print:bg-white print:p-0">
+          <PrintPortal>
+          <div
+            data-print-overlay="true"
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-2 sm:p-5 overflow-y-auto print:static print:block print:overflow-visible print:bg-white print:p-0"
+          >
             <div
+              data-print-card="true"
               className={`bg-white border border-slate-200 rounded-2xl shadow-2xl w-full p-3.5 sm:p-6 space-y-5 my-2 sm:my-6 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
                 isThermal ? 'max-w-md' : 'max-w-[820px]'
               }`}
@@ -1803,7 +1810,11 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                       </button>
                     )}
 
-                    <button type="button" onClick={() => window.print()} className="erp-btn-dark py-1.5 px-3">
+                    <button
+                      type="button"
+                      onClick={() => triggerPrint({ mode: isThermal ? 'thermal' : 'portrait' })}
+                      className="erp-btn-dark py-1.5 px-3"
+                    >
                       <Printer className="w-3.5 h-3.5" />
                       <span>Print</span>
                     </button>
@@ -1879,7 +1890,10 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
 
               {/* Printable Customer Invoice */}
               {isThermal ? (
-                <div className="max-w-[320px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 bg-white px-5 py-5 print:border-none print:p-0">
+                <div
+                  data-print-sheet="thermal"
+                  className="max-w-[320px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 bg-white px-5 py-5 print:border-none print:p-0"
+                >
                   <div className="text-center space-y-1 border-b border-dashed border-slate-400 pb-3">
                     <div className="text-sm font-bold tracking-tight">{shop.name}</div>
                     {shop.invoiceHeader && (
@@ -2105,7 +2119,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                     </div>
 
                     {/* Classic Ruled Items Table */}
-                    <div className="overflow-x-auto">
+                    <div className="overflow-x-auto print:overflow-visible">
                       <table className="w-full text-left text-xs border border-slate-400 border-collapse">
                         <thead>
                           <tr className="bg-slate-100 border-b-2 border-slate-800 text-slate-800">
@@ -2235,7 +2249,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                 </div>
               ) : (
                 /* ───────── MODERN ARCHITECTURAL EXECUTIVE INVOICE ───────── */
-                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-slate-900 print:border-none print:rounded-none">
+                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-slate-900 print:overflow-visible print:border-none print:rounded-none">
                   {/* Top signature bar */}
                   <div className="h-2 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-700" />
 
@@ -2342,7 +2356,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                     </div>
 
                     {/* Executive Line-Item Table */}
-                    <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 print:overflow-visible print:rounded-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-slate-900 text-white text-[11px] tracking-wide">
@@ -2470,6 +2484,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
               )}
             </div>
           </div>
+          </PrintPortal>
         );
       })()}
 

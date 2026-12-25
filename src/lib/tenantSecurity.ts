@@ -120,3 +120,70 @@ export function sanitizeShopPatchForSession(patch: Partial<Shop>): Partial<Shop>
   }
   return filtered;
 }
+
+export interface TransferPeerShop {
+  id: string;
+  name: string;
+}
+
+export function sanitizeShopAsTransferPeer(shop: Shop): TransferPeerShop {
+  return {
+    id: shop.id,
+    name: shop.name.trim(),
+  };
+}
+
+export function listTransferPeerShopDirectory(
+  allShops: Shop[],
+  currentShopId: string
+): TransferPeerShop[] {
+  const current = allShops.find((s) => s.id === currentShopId);
+  const currentIsDemo = Boolean(current?.isDemo);
+  const seen = new Set<string>();
+  const peers: TransferPeerShop[] = [];
+
+  for (const candidate of allShops) {
+    if (!candidate || !candidate.id || candidate.id === currentShopId) continue;
+    if (candidate.status !== 'active') continue;
+    // Keep demo workspaces strictly isolated from real shops
+    if (Boolean(candidate.isDemo) !== currentIsDemo) continue;
+    const cleanName = (candidate.name || '').trim();
+    if (!cleanName) continue;
+    const key = cleanName.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    peers.push(sanitizeShopAsTransferPeer(candidate));
+  }
+
+  return peers.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function maskLocationForNonTransferViews(
+  locationName: string | undefined,
+  ownLocations: string[],
+  fallbackLabel = 'External Branch'
+): string {
+  const trimmed = (locationName || '').trim();
+  if (!trimmed) return '—';
+  const normalizedOwn = new Set(ownLocations.map((l) => l.trim().toLowerCase()).filter(Boolean));
+  if (normalizedOwn.size === 0) return trimmed;
+  if (normalizedOwn.has(trimmed.toLowerCase())) return trimmed;
+  return fallbackLabel;
+}
+
+export function maskPeerShopNamesInText(
+  text: string | undefined,
+  peerShopNames: string[],
+  replacement = 'External Branch'
+): string {
+  if (!text) return '';
+  let result = text;
+  const sortedNames = [...new Set(peerShopNames.map((n) => n.trim()).filter((n) => n.length > 0))]
+    .sort((a, b) => b.length - a.length);
+  for (const name of sortedNames) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    result = result.replace(new RegExp(escaped, 'gi'), replacement);
+  }
+  return result;
+}
+

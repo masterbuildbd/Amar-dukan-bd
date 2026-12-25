@@ -5,9 +5,18 @@ import { compressImageFileToDataUrl, exportRowsToExcel } from '../../lib/exportU
 import { deleteShopSubdoc, makeId, upsertShopSubdoc } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { hasPermission } from '../../lib/permissions';
+import { triggerPrint } from '../../lib/printUtils';
 import { Expense, PaymentMethod, PaymentRecord } from '../../types';
+import { PrintPortal } from '../PrintPortal';
 
 type SubTab = 'profit' | 'expenses' | 'accounts' | 'reports';
+type PrintableReportId =
+  | 'sales'
+  | 'purchases'
+  | 'inventory'
+  | 'customer_due'
+  | 'supplier_due'
+  | 'expenses';
 
 export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
   initialSubTab = 'profit',
@@ -18,6 +27,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
   const [dateTo, setDateTo] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [activePrintReport, setActivePrintReport] = useState<PrintableReportId | null>(null);
 
   // Expense form
   const [expForm, setExpForm] = useState({
@@ -225,8 +235,140 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
         'Other Expenses',
       ];
 
+  const printableReportMap: Record<
+    PrintableReportId,
+    { title: string; subtitle: string; headers: string[]; rows: Array<Array<string | number>> }
+  > = {
+    sales: {
+      title: 'Sales Report',
+      subtitle: `${sales.filter((s) => inRange(s.date)).length} invoices`,
+      headers: ['Invoice', 'Date', 'Customer', 'Method', 'Total', 'Paid', 'Due'],
+      rows: sales
+        .filter((s) => inRange(s.date))
+        .map((s) => [
+          s.invoiceNumber,
+          formatBDDate(s.date, language),
+          s.customerName,
+          s.paymentMethod,
+          formatBDT(s.totalAmount, language),
+          formatBDT(s.paidAmount, language),
+          formatBDT(s.currentDue, language),
+        ]),
+    },
+    purchases: {
+      title: 'Purchase & GRN Report',
+      subtitle: `${purchases.filter((p) => inRange(p.date)).length} records`,
+      headers: ['Reference', 'Type', 'Date', 'Supplier', 'Status', 'Total', 'Paid', 'Due'],
+      rows: purchases
+        .filter((p) => inRange(p.date))
+        .map((p) => [
+          p.referenceNo,
+          p.type,
+          formatBDDate(p.date, language),
+          p.supplierName,
+          p.status.replace(/_/g, ' '),
+          formatBDT(p.totalAmount, language),
+          formatBDT(p.paidAmount, language),
+          formatBDT(p.dueAmount, language),
+        ]),
+    },
+    inventory: {
+      title: 'Inventory & Low Stock Report',
+      subtitle: `${products.length} products`,
+      headers: ['Code', 'Product Name', 'Category', 'Location', 'Stock', 'Min Limit', 'Unit', 'Low Stock'],
+      rows: products.map((p) => [
+        p.code,
+        p.nameEn,
+        p.category,
+        p.warehouse,
+        p.currentStock,
+        p.minStock,
+        p.baseUnit,
+        p.currentStock <= p.minStock ? 'YES' : 'NO',
+      ]),
+    },
+    customer_due: {
+      title: 'Customer Due Report',
+      subtitle: `${customers.filter((c) => c.currentDue > 0).length} due accounts`,
+      headers: ['Code', 'Name', 'Mobile', 'Total Purchase', 'Current Due'],
+      rows: customers.map((c) => [
+        c.customerCode,
+        c.name,
+        c.mobile,
+        formatBDT(c.totalPurchase, language),
+        formatBDT(c.currentDue, language),
+      ]),
+    },
+    supplier_due: {
+      title: 'Supplier Due Report',
+      subtitle: `${suppliers.filter((s) => s.currentDue > 0).length} payables`,
+      headers: ['Company', 'Contact', 'Mobile', 'Total Purchase', 'Current Due'],
+      rows: suppliers.map((s) => [
+        s.company,
+        s.name,
+        s.mobile,
+        formatBDT(s.totalPurchase, language),
+        formatBDT(s.currentDue, language),
+      ]),
+    },
+    expenses: {
+      title: 'Expense & Employee Report',
+      subtitle: `${expenses.filter((e) => inRange(e.date)).length} expenses · ${employees.length} staff`,
+      headers: ['Date', 'Category', 'Method', 'Description', 'Amount'],
+      rows: expenses
+        .filter((e) => inRange(e.date))
+        .map((e) => [
+          formatBDDate(e.date, language),
+          e.category,
+          e.paymentMethod,
+          e.description,
+          formatBDT(e.amount, language),
+        ]),
+    },
+  };
+
+  const handlePrintReportCard = (reportId: PrintableReportId) => {
+    setActivePrintReport(reportId);
+    window.setTimeout(() => {
+      triggerPrint({
+        mode: 'landscape',
+        onAfterPrint: () => setActivePrintReport(null),
+      });
+    }, 60);
+  };
+
+  const activeTabTitle =
+    subTab === 'profit'
+      ? 'Profit & Loss Statement'
+      : subTab === 'expenses'
+        ? 'Expense History Report'
+        : subTab === 'accounts'
+          ? 'Cashbook & Bankbook Summary'
+          : 'Reports Summary';
+
+  const dateRangeLabel =
+    dateFrom || dateTo
+      ? `Period: ${dateFrom || 'Start'} to ${dateTo || 'Today'}`
+      : 'Period: All Dates';
+
   return (
     <div className="space-y-5">
+      <div className="print-only border-b-2 border-slate-900 pb-3 mb-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">{shop.name}</h2>
+            <p className="text-xs text-slate-600">
+              {shop.address} {shop.mobile ? `· ${shop.mobile}` : ''}
+            </p>
+          </div>
+          <div className="text-right">
+            <div className="text-sm font-bold text-slate-900">{activeTabTitle}</div>
+            <div className="text-[11px] text-slate-600">{dateRangeLabel}</div>
+            <div className="text-[10px] text-slate-500">Printed: {todayISO()}</div>
+          </div>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="erp-segmented">
           {canViewProfit && (
@@ -292,7 +434,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
           )}
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => triggerPrint({ mode: subTab === 'expenses' ? 'landscape' : 'portrait' })}
             className="erp-btn-dark py-1.5 px-3"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -346,7 +488,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
               <div className="erp-card-header">
                 <h3 className="text-sm font-semibold text-slate-900">Product-wise Profit Breakdown</h3>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full text-left">
                   <thead className="erp-thead">
                     <tr>
@@ -380,7 +522,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
               <div className="erp-card-header">
                 <h3 className="text-sm font-semibold text-slate-900">Category-wise Profit Summary</h3>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full text-left">
                   <thead className="erp-thead">
                     <tr>
@@ -500,7 +642,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 Total: {formatBDT(pnl.totalExpenses, language)}
               </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full text-left">
                 <thead className="erp-thead">
                   <tr>
@@ -654,7 +796,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 Channel-wise Summary (Cash / bKash / Nagad / Rocket / Upay / Bank)
               </h3>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full text-left">
                 <thead className="erp-thead">
                   <tr>
@@ -691,6 +833,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {[
             {
+              id: 'sales' as PrintableReportId,
               title: 'Sales Report',
               count: `${sales.length} invoices`,
               onExport: () =>
@@ -709,6 +852,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 ),
             },
             {
+              id: 'purchases' as PrintableReportId,
               title: 'Purchase & GRN Report',
               count: `${purchases.length} records`,
               onExport: () =>
@@ -727,6 +871,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 ),
             },
             {
+              id: 'inventory' as PrintableReportId,
               title: 'Inventory & Low Stock Report',
               count: `${products.length} products`,
               onExport: () =>
@@ -746,6 +891,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 ),
             },
             {
+              id: 'customer_due' as PrintableReportId,
               title: 'Customer Due Report',
               count: `${customers.filter((c) => c.currentDue > 0).length} due accounts`,
               onExport: () =>
@@ -762,6 +908,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 ),
             },
             {
+              id: 'supplier_due' as PrintableReportId,
               title: 'Supplier Due Report',
               count: `${suppliers.filter((s) => s.currentDue > 0).length} payables`,
               onExport: () =>
@@ -778,6 +925,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 ),
             },
             {
+              id: 'expenses' as PrintableReportId,
               title: 'Expense & Employee Report',
               count: `${expenses.length} expenses · ${employees.length} staff`,
               onExport: () =>
@@ -794,12 +942,12 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 ),
             },
           ].map((rep) => (
-            <div key={rep.title} className="erp-card p-5 flex flex-col justify-between gap-4">
+            <div key={rep.title} className="erp-card p-5 flex flex-col justify-between gap-4 break-inside-avoid">
               <div>
                 <h3 className="text-sm font-semibold text-slate-900">{rep.title}</h3>
                 <p className="text-xs text-slate-500 mt-1 font-mono-num">{rep.count}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 no-print">
                 <button
                   type="button"
                   onClick={rep.onExport}
@@ -810,7 +958,7 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => handlePrintReportCard(rep.id)}
                   className="erp-btn-secondary"
                 >
                   Print / PDF
@@ -820,6 +968,104 @@ export const FinanceAndReports: React.FC<{ initialSubTab?: SubTab }> = ({
           ))}
         </div>
       )}
+
+      {activePrintReport && (() => {
+        const rep = printableReportMap[activePrintReport];
+        return (
+          <PrintPortal>
+            <div
+              data-print-overlay="true"
+              className="fixed inset-0 z-50 bg-white overflow-y-auto p-6 print:static print:p-0 print:overflow-visible"
+            >
+              <div data-print-card="true" data-print-sheet="finance-report" className="max-w-[1200px] mx-auto space-y-4">
+                <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200 no-print">
+                  <div className="text-sm font-semibold text-slate-800">
+                    Print Preview — {rep.title}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerPrint({
+                          mode: 'landscape',
+                          onAfterPrint: () => setActivePrintReport(null),
+                        })
+                      }
+                      className="erp-btn-dark py-1.5 px-3"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print / PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActivePrintReport(null)}
+                      className="erp-btn-secondary py-1.5 px-3"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-4 border-b-2 border-slate-900 pb-3">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">{shop.name}</h2>
+                    <p className="text-xs text-slate-600">
+                      {shop.address} {shop.mobile ? `· ${shop.mobile}` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-bold text-slate-900">{rep.title}</div>
+                    <div className="text-[11px] text-slate-600">{dateRangeLabel}</div>
+                    <div className="text-[10px] text-slate-500">
+                      {rep.subtitle} · Printed: {todayISO()}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto print:overflow-visible">
+                  <table className="w-full text-xs border-collapse border border-slate-300">
+                    <thead className="bg-slate-100 text-slate-900">
+                      <tr>
+                        <th className="border border-slate-300 px-2.5 py-2 text-center font-semibold w-10">#</th>
+                        {rep.headers.map((h) => (
+                          <th key={h} className="border border-slate-300 px-2.5 py-2 text-left font-semibold">
+                            {h}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rep.rows.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={rep.headers.length + 1}
+                            className="border border-slate-300 px-4 py-6 text-center text-slate-500"
+                          >
+                            No records found for the selected period.
+                          </td>
+                        </tr>
+                      ) : (
+                        rep.rows.map((row, rIdx) => (
+                          <tr key={rIdx} className={rIdx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                            <td className="border border-slate-300 px-2.5 py-1.5 text-center font-mono-num text-slate-600">
+                              {rIdx + 1}
+                            </td>
+                            {row.map((cell, cIdx) => (
+                              <td key={cIdx} className="border border-slate-300 px-2.5 py-1.5 text-slate-800">
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </PrintPortal>
+        );
+      })()}
     </div>
   );
 };

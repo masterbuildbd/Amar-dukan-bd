@@ -51,6 +51,7 @@ import {
 } from '../../lib/locationTransferNavigation';
 import { hasPermission } from '../../lib/permissions';
 import { isDeveloperPortal } from '../../lib/procurementPermissions';
+import { localListTransferPeerShops } from '../../lib/localStore';
 import { isProductAllowedInModule } from '../../lib/shopModules';
 import {
   deriveItemReceiptId,
@@ -105,6 +106,11 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
   const canOperateLocations = canManageLocationsInScope(isDeveloper, canManageInventory);
 
   const locations = useMemo(() => getShopLocations(shop, products), [shop, products]);
+  // Strictly scoped to Transfer Out / Transfer In: exposes ONLY peer shop names (zero other fields).
+  const peerShopNames = useMemo(
+    () => (shop ? localListTransferPeerShops(shop.id).map((p) => p.name) : []),
+    [shop?.id]
+  );
 
   const pageScope: TransferPageScope = scopedView || 'combined';
   const [rawViewMode, setViewMode] = useState<TransferViewMode>(
@@ -161,7 +167,9 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
   const sortedTransfers = useMemo(
     () =>
       [...locationTransfers].sort(
-        (a, b) => b.createdAt.localeCompare(a.createdAt) || b.date.localeCompare(a.date)
+        (a, b) =>
+          (b.createdAt || '').localeCompare(a.createdAt || '') ||
+          (b.date || '').localeCompare(a.date || '')
       ),
     [locationTransfers]
   );
@@ -644,6 +652,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
         <TransferOutboundNewForm
           products={eligibleProducts}
           locations={locations}
+          peerShopNames={peerShopNames}
           defaultFromLocation={locationFilter !== 'all' ? locationFilter : locations[0] || 'Main Store'}
           busy={busy}
           onSave={handleSaveOutboundNewForm}
@@ -1896,7 +1905,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
 
       {/* ADD LOCATION MODAL */}
       {showAddLocation && (
-        <div className="erp-modal-overlay">
+        <div className="erp-modal-overlay no-print">
           <div className="erp-modal-panel max-w-md space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-semibold text-slate-900">
@@ -1953,7 +1962,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
 
       {/* NEW LOCATION TRANSFER (DISPATCH) MODAL */}
       {showCreateModal && (
-        <div className="erp-modal-overlay">
+        <div className="erp-modal-overlay no-print">
           <div className="erp-modal-panel max-w-4xl space-y-4 my-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
@@ -2031,13 +2040,28 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                     required
                   >
                     <option value="">Select destination location...</option>
-                    {locations
-                      .filter((l) => l !== fromLocation)
-                      .map((loc) => (
-                        <option key={loc} value={loc}>
-                          {loc}
-                        </option>
-                      ))}
+                    {locations.filter((l) => l !== fromLocation).length > 0 && (
+                      <optgroup label="Own Locations">
+                        {locations
+                          .filter((l) => l !== fromLocation)
+                          .map((loc) => (
+                            <option key={`own-${loc}`} value={loc}>
+                              {loc}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    {peerShopNames.filter((n) => n !== fromLocation && !locations.includes(n)).length > 0 && (
+                      <optgroup label="Other Shops">
+                        {peerShopNames
+                          .filter((n) => n !== fromLocation && !locations.includes(n))
+                          .map((shopName) => (
+                            <option key={`peer-${shopName}`} value={shopName}>
+                              {shopName}
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
                   </select>
                 </div>
 
@@ -2283,7 +2307,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
 
       {/* RECEIVE ITEMS MODAL */}
       {receiveTarget && (
-        <div className="erp-modal-overlay">
+        <div className="erp-modal-overlay no-print">
           <div className="erp-modal-panel max-w-3xl space-y-4 my-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>

@@ -11,7 +11,9 @@ import {
   formatSupplierCode,
   getGrnQcStatusLabel,
 } from '../../lib/grWorkflow';
+import { triggerPrint } from '../../lib/printUtils';
 import { AppLanguage, Product, Purchase, Shop, Supplier } from '../../types';
+import { PrintPortal } from '../PrintPortal';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
 
 interface GoodsReceiptDetailViewProps {
@@ -156,7 +158,7 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
 
   if (viewMode === 'invoice') {
     return (
-      <div className="relative">
+      <>
         <div className="fixed top-3 left-3 z-[60] no-print">
           <button
             type="button"
@@ -173,20 +175,23 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
           initialLang={initialLang}
           onClose={onClose}
         />
-      </div>
+      </>
     );
   }
 
   return (
+    <PrintPortal>
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto print:static print:p-0 print:bg-white print:block"
+      data-print-overlay="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto print:static print:overflow-visible print:p-0 print:bg-white print:block"
       role="dialog"
       aria-modal="true"
       aria-labelledby="grn-detail-title"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-[1380px] rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden print:border-0 print:shadow-none print:rounded-none my-auto"
+        data-print-card="true"
+        className="relative w-full max-w-[1380px] rounded-xl bg-white border border-slate-200 shadow-2xl overflow-hidden print:overflow-visible print:border-0 print:shadow-none print:rounded-none my-auto print:my-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Subtle no-print switcher toolbar */}
@@ -242,7 +247,7 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
         </div>
 
         {/* Exact Vairsa Goods Receipt Note (GRN) Detail Sheet */}
-        <div className="p-5 sm:p-7 space-y-5 bg-white">
+        <div data-print-sheet="grn-detail" className="p-5 sm:p-7 space-y-5 bg-white">
           <div className="space-y-2.5">
             <h2
               id="grn-detail-title"
@@ -256,7 +261,7 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
           </div>
 
           {/* 4-row alternating striped 2-pair metadata table */}
-          <div className="border-y border-slate-200 overflow-x-auto">
+          <div className="border-y border-slate-200 overflow-x-auto print:overflow-visible">
             <table className="w-full text-xs border-collapse">
               <tbody>
                 <tr className="bg-[#EEF1F5] border-b border-slate-200">
@@ -329,7 +334,7 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
           </div>
 
           {/* 14-Column GRN Detail Items Table */}
-          <div className="overflow-x-auto border border-slate-200">
+          <div className="overflow-x-auto print:overflow-visible border border-slate-200">
             <table className="w-full text-[11px] border-collapse">
               <thead className="bg-[#F5F6F8] border-b border-slate-200 text-slate-900">
                 <tr>
@@ -449,7 +454,7 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
           <div className="flex items-center gap-2 pt-1 no-print">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => triggerPrint({ mode: 'landscape' })}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[#1D6FA5] hover:bg-[#165A86] text-white text-xs font-bold tracking-wide uppercase transition-colors shadow-xs"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -467,5 +472,6 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
         </div>
       </div>
     </div>
+    </PrintPortal>
   );
 };

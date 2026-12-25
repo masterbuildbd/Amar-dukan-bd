@@ -406,6 +406,15 @@ export type PurchaseDocumentStatus =
   | 'returned_inward'
   | 'returned_outward';
 
+export interface PurchaseAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataUrl?: string;
+  uploadedAt: string;
+}
+
 export interface Purchase {
   id: string;
   shopId: string;
@@ -417,10 +426,13 @@ export interface Purchase {
   subtotal: number;
   discount: number;
   charges: number;
+  vatAmount?: number;
   totalAmount: number;
   paidAmount: number;
   dueAmount: number;
   paymentMethod: PaymentMethod;
+  paymentVerified?: boolean;
+  attachments?: PurchaseAttachment[];
   status: PurchaseDocumentStatus;
   warehouseFrom?: string;
   warehouseTo?: string;

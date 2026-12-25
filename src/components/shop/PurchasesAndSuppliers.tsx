@@ -540,18 +540,18 @@ export const PurchasesAndSuppliers: React.FC<{
         }
         if (!q) return true;
         return (
-          p.referenceNo.toLowerCase().includes(q) ||
-          p.supplierName.toLowerCase().includes(q) ||
+          (p.referenceNo || '').toLowerCase().includes(q) ||
+          (p.supplierName || '').toLowerCase().includes(q) ||
           (p.challanNo || '').toLowerCase().includes(q) ||
           (p.linkedPrnRef || '').toLowerCase().includes(q) ||
           (p.linkedPoRef || '').toLowerCase().includes(q) ||
           (p.department || '').toLowerCase().includes(q) ||
           (p.warehouseTo || '').toLowerCase().includes(q) ||
           (p.warehouseFrom || '').toLowerCase().includes(q) ||
-          p.note.toLowerCase().includes(q)
+          (p.note || '').toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [purchases, scopedView, poStatusFilter, prnFromDate, prnToDate, prnStatusTab, effectiveTypeFilter, search]);
 
   const workflowCounts = useMemo(() => {
@@ -1076,7 +1076,7 @@ export const PurchasesAndSuppliers: React.FC<{
     const perms = getDocumentActionPermissions(cancelTargetDoc, isDeveloper, language);
     if (!perms.canCancelDoc) {
       setCancelTargetDoc(null);
-      setErrorNotice('Only the Developer can cancel Purchase Orders or approved documents.');
+      setErrorNotice('Only the Developer can cancel PRNs, Purchase Orders, or approved documents.');
       return;
     }
     setBusy(true);

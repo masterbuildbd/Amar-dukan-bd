@@ -29,6 +29,7 @@ import { makeId, upsertShopSubdoc } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { doesProductBelongToCatalog, inferShopCatalogKey } from '../../lib/shopCatalogTemplates';
 import { isShopModuleEnabled } from '../../lib/shopModules';
+import { maskLocationForNonTransferViews } from '../../lib/tenantSecurity';
 import { InventoryLog, InventoryLogType } from '../../types';
 import { ProductsAndInventory } from './ProductsAndInventory';
 import { PurchasesAndSuppliers } from './PurchasesAndSuppliers';
@@ -88,7 +89,7 @@ export const InventoryHub: React.FC<{
   const inventoryLogs = useMemo(
     () =>
       [...(activeShopData?.inventoryLogs || [])].sort((a, b) =>
-        b.createdAt.localeCompare(a.createdAt)
+        (b.createdAt || '').localeCompare(a.createdAt || '')
       ),
     [activeShopData?.inventoryLogs]
   );
@@ -96,7 +97,7 @@ export const InventoryHub: React.FC<{
   const locationTransfers = useMemo(
     () =>
       [...(activeShopData?.locationTransfers || [])].sort((a, b) =>
-        b.createdAt.localeCompare(a.createdAt)
+        (b.createdAt || '').localeCompare(a.createdAt || '')
       ),
     [activeShopData?.locationTransfers]
   );
@@ -946,19 +947,24 @@ export const InventoryHub: React.FC<{
                     <td colSpan={5} className="p-8 text-center text-slate-500">No location transfers recorded yet.</td>
                   </tr>
                 ) : (
-                  locationTransfers.map((tr) => (
-                    <tr key={tr.id}>
-                      <td className="erp-td font-mono font-semibold text-slate-900">{tr.transferNumber}</td>
-                      <td className="erp-td font-mono text-slate-600">{formatBDDate(tr.date, language)}</td>
-                      <td className="erp-td text-slate-700">{tr.fromLocation} → {tr.toLocation}</td>
-                      <td className="erp-td text-right font-mono-num">{tr.items.length}</td>
-                      <td className="erp-td">
-                        <span className="px-2 py-0.5 text-[10px] font-semibold uppercase rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {String(tr.status).replace(/_/g, ' ')}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
+                  locationTransfers.map((tr) => {
+                    const ownLocations = shop.warehouses?.length ? shop.warehouses : ['Main Store'];
+                    const safeFrom = maskLocationForNonTransferViews(tr.fromLocation, ownLocations);
+                    const safeTo = maskLocationForNonTransferViews(tr.toLocation, ownLocations);
+                    return (
+                      <tr key={tr.id}>
+                        <td className="erp-td font-mono font-semibold text-slate-900">{tr.transferNumber}</td>
+                        <td className="erp-td font-mono text-slate-600">{formatBDDate(tr.date, language)}</td>
+                        <td className="erp-td text-slate-700">{safeFrom} → {safeTo}</td>
+                        <td className="erp-td text-right font-mono-num">{tr.items.length}</td>
+                        <td className="erp-td">
+                          <span className="px-2 py-0.5 text-[10px] font-semibold uppercase rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            {String(tr.status).replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

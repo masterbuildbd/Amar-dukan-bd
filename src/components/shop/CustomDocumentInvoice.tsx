@@ -11,7 +11,9 @@ import { exportRowsToExcel } from '../../lib/exportUtils';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { encryptInvoiceQrPayload } from '../../lib/invoiceCrypto';
 import { amountToInvoiceWords } from '../../lib/invoiceFormatting';
+import { triggerPrint } from '../../lib/printUtils';
 import { Purchase, PurchaseDocumentType, Shop, Supplier } from '../../types';
+import { PrintPortal } from '../PrintPortal';
 import { InvoiceQrBlock } from './InvoiceQrBlock';
 
 interface WorkflowInvoiceMeta {
@@ -257,8 +259,13 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
   const totalInWords = amountToInvoiceWords(doc.totalAmount, lang);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:bg-white print:p-0">
+    <PrintPortal>
+    <div
+      data-print-overlay="true"
+      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:block print:overflow-visible print:bg-white print:p-0"
+    >
       <div
+        data-print-card="true"
         className={`bg-white border border-slate-200 rounded-2xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-5 print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
           isThermal ? 'max-w-md' : 'max-w-[820px]'
         }`}
@@ -343,7 +350,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
 
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => triggerPrint({ mode: isThermal ? 'thermal' : 'portrait' })}
                 className="erp-btn-dark py-1.5 px-3.5"
               >
                 <Printer className="w-3.5 h-3.5" />
@@ -458,7 +465,10 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
 
         {/* Printable Document Body */}
         {isThermal ? (
-          <div className="max-w-[320px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 bg-white px-5 py-5 print:border-none print:p-0">
+          <div
+            data-print-sheet="thermal"
+            className="max-w-[320px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 bg-white px-5 py-5 print:border-none print:p-0"
+          >
             <div className="text-center space-y-1 border-b border-dashed border-slate-400 pb-3">
               <div className="text-sm font-bold">{shop.name}</div>
               <div className="text-[10px] text-slate-600">{shop.address}</div>
@@ -683,7 +693,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                 </div>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full text-left text-xs border border-slate-400 border-collapse">
                   <thead>
                     <tr className="bg-slate-100 border-b-2 border-slate-800 text-slate-800">
@@ -838,7 +848,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
           </div>
         ) : (
           /* ───────── MODERN ARCHITECTURAL DOCUMENT ───────── */
-          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-slate-900 print:border-none print:rounded-none">
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden text-slate-900 print:overflow-visible print:border-none print:rounded-none">
             <div className="h-2 bg-gradient-to-r from-slate-900 via-slate-800 to-emerald-700" />
             <div className="p-5 sm:p-8 space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pb-6 border-b border-slate-200">
@@ -969,7 +979,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                 </div>
               </div>
 
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <div className="overflow-x-auto rounded-lg border border-slate-200 print:overflow-visible print:rounded-none">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-slate-900 text-white text-[11px] tracking-wide">
@@ -1131,5 +1141,6 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
         )}
       </div>
     </div>
+    </PrintPortal>
   );
 };

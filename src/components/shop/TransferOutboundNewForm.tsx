@@ -11,6 +11,7 @@ import { Product } from '../../types';
 export interface TransferOutboundNewFormProps {
   products: Product[];
   locations: string[];
+  peerShopNames?: string[];
   defaultFromLocation: string;
   busy: boolean;
   onSave: (payload: {
@@ -25,6 +26,7 @@ export interface TransferOutboundNewFormProps {
 export const TransferOutboundNewForm: React.FC<TransferOutboundNewFormProps> = ({
   products,
   locations,
+  peerShopNames = [],
   defaultFromLocation,
   busy,
   onSave,
@@ -44,6 +46,14 @@ export const TransferOutboundNewForm: React.FC<TransferOutboundNewFormProps> = (
     () => locations.filter((loc) => loc !== fromLocation),
     [locations, fromLocation]
   );
+
+  const peerDestinationOptions = useMemo(() => {
+    const ownSet = new Set(locations.map((l) => l.trim().toLowerCase()));
+    const fromLower = fromLocation.trim().toLowerCase();
+    return peerShopNames
+      .map((name) => name.trim())
+      .filter((name) => name && name.toLowerCase() !== fromLower && !ownSet.has(name.toLowerCase()));
+  }, [peerShopNames, locations, fromLocation]);
 
   const visibleRows = useMemo(
     () =>
@@ -115,11 +125,24 @@ export const TransferOutboundNewForm: React.FC<TransferOutboundNewFormProps> = (
             className="w-full h-10 px-3 text-[13px] text-slate-800 bg-transparent border border-slate-400 rounded focus:outline-none focus:border-[#1B3252] focus:bg-white"
           >
             <option value="">Transferred To</option>
-            {destinationOptions.map((loc) => (
-              <option key={loc} value={loc}>
-                {loc}
-              </option>
-            ))}
+            {destinationOptions.length > 0 && (
+              <optgroup label="Own Locations">
+                {destinationOptions.map((loc) => (
+                  <option key={`own-${loc}`} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {peerDestinationOptions.length > 0 && (
+              <optgroup label="Other Shops">
+                {peerDestinationOptions.map((shopName) => (
+                  <option key={`peer-${shopName}`} value={shopName}>
+                    {shopName}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </div>
 
@@ -148,7 +171,7 @@ export const TransferOutboundNewForm: React.FC<TransferOutboundNewFormProps> = (
           </div>
         )}
 
-        {destinationOptions.length === 0 && onRequestAddLocation && (
+        {destinationOptions.length === 0 && peerDestinationOptions.length === 0 && onRequestAddLocation && (
           <button
             type="button"
             onClick={onRequestAddLocation}

@@ -21,16 +21,6 @@ import {
 } from './cashPurchaseWorkflow';
 import { todayISO } from './i18n';
 import { encryptInvoiceQrPayload } from './invoiceCrypto';
-
-let firebaseSyncEnabled = false;
-
-export function setFirebaseSyncEnabled(enabled: boolean): void {
-  firebaseSyncEnabled = enabled;
-}
-
-export function shouldUseFirestore(): boolean {
-  return firebaseSyncEnabled && Boolean(auth.currentUser && auth.currentUser.emailVerified);
-}
 import {
   adjustLocationStockMap,
   deductStockAcrossLocations,
@@ -78,8 +68,10 @@ import {
   assertShopRecordMatchesTenant,
   assertShopWriteAllowed,
   canSessionAccessShop,
+  maskLocationForNonTransferViews,
   readActiveAuthSession,
   sanitizeShopPatchForSession,
+  TenantIsolationError,
 } from './tenantSecurity';
 import {
   ActivityLog,
@@ -108,6 +100,16 @@ import {
   SubscriptionRecord,
   Supplier,
 } from '../types';
+
+let firebaseSyncEnabled = false;
+
+export function setFirebaseSyncEnabled(enabled: boolean): void {
+  firebaseSyncEnabled = enabled;
+}
+
+export function shouldUseFirestore(): boolean {
+  return firebaseSyncEnabled && Boolean(auth.currentUser && auth.currentUser.emailVerified);
+}
 
 export function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
@@ -185,6 +187,10 @@ export async function listAllShopsForDeveloper(): Promise<Shop[]> {
 export async function listMyOwnedShops(uid: string): Promise<Shop[]> {
   if (!shouldUseFirestore()) {
     const session = readActiveAuthSession();
+    if (session?.portal === 'shop' && session.shopId) {
+      const own = localGetShopById(session.shopId);
+      return own ? [own] : [];
+    }
     return localListAllShops()
       .filter((s) => s.ownerUid === uid && (!session || canSessionAccessShop(session, s.id)));
   }
@@ -1251,6 +1257,17 @@ export async function updatePurchaseDocStatusTransaction(
       const snap = await tx.get(docRef);
       if (!snap.exists()) throw new Error('Document not found');
       const existing = snap.data() as Purchase;
+      if (
+        nextStatus === 'cancelled' &&
+        (existing.type === 'PR' || existing.type === 'PR_CASH' || existing.type === 'PO')
+      ) {
+        const activeSession = readActiveAuthSession();
+        if (activeSession && activeSession.portal !== 'developer') {
+          throw new TenantIsolationError(
+            'Only the Developer can cancel PRNs or Purchase Orders.'
+          );
+        }
+      }
       const now = new Date().toISOString();
       const updated: Purchase = stripUndefined({
         ...existing,
@@ -1656,6 +1673,10 @@ export async function createLocationTransferTransaction(
       });
       tx.set(doc(db, 'shops', shopId, 'locationTransfers', transferId), transfer);
 
+      const ownLocations = shopData.warehouses?.length ? shopData.warehouses : ['Main Store'];
+      const safeFromLog = maskLocationForNonTransferViews(fromLoc, ownLocations);
+      const safeToLog = maskLocationForNonTransferViews(toLoc, ownLocations);
+
       normalizedItems.forEach((item, idx) => {
         const pSnap = productSnaps[idx];
         const prod = pSnap.data() as Product;
@@ -1677,8 +1698,8 @@ export async function createLocationTransferTransaction(
           qty: item.sentQty,
           unit: item.unit,
           baseQty: item.sentBaseQty,
-          warehouseFrom: fromLoc,
-          warehouseTo: toLoc,
+          warehouseFrom: safeFromLog,
+          warehouseTo: safeToLog,
           note: `Transfer Dispatched (${transferNumber}) · In Transit${input.senderNote ? ` · ${input.senderNote.trim()}` : ''}`,
           actorName,
           date: dateStr,
@@ -1693,7 +1714,7 @@ export async function createLocationTransferTransaction(
         shopId,
         type: 'transfer',
         title: `Transfer Dispatched: ${transferNumber}`,
-        message: `${normalizedItems.length} item(s) sent from ${fromLoc} to ${toLoc} by ${actorName}. Pending receive at ${toLoc}.`,
+        message: `${normalizedItems.length} item(s) sent from ${safeFromLog} to ${safeToLog} by ${actorName}. Pending receive at ${safeToLog}.`,
         severity: 'info',
         read: false,
         createdAt: now,
@@ -1708,7 +1729,7 @@ export async function createLocationTransferTransaction(
         actorName,
         actorRole,
         targetId: transferId,
-        details: `${transferNumber} (${fromLoc} → ${toLoc}) · ${normalizedItems.length} item(s)`,
+        details: `${transferNumber} (${safeFromLog} → ${safeToLog}) · ${normalizedItems.length} item(s)`,
         timestamp: now,
       });
 
@@ -1751,6 +1772,18 @@ export async function receiveLocationTransferTransaction(
         throw new Error(`This transfer is already ${existing.status}.`);
       }
 
+      const shopSnap = await tx.get(doc(db, 'shops', shopId));
+      const ownLocations =
+        shopSnap.exists() && (shopSnap.data() as Shop).warehouses?.length
+          ? (shopSnap.data() as Shop).warehouses
+          : ['Main Store'];
+      const safeFromLog = maskLocationForNonTransferViews(existing.fromLocation, ownLocations);
+      const safeToLog = maskLocationForNonTransferViews(existing.toLocation, ownLocations);
+      const isInternalDestination = ownLocations.some(
+        (loc) => loc.trim().toLowerCase() === existing.toLocation.trim().toLowerCase()
+      );
+      const stockTargetLocation = isInternalDestination ? existing.toLocation : ownLocations[0];
+
       const productSnaps = await Promise.all(
         existing.items.map((item) => tx.get(doc(db, 'shops', shopId, 'products', item.productId)))
       );
@@ -1774,7 +1807,7 @@ export async function receiveLocationTransferTransaction(
         const pSnap = productSnaps[idx];
         if (deltaBaseQty > 0 && pSnap.exists()) {
           const prod = pSnap.data() as Product;
-          const stockState = adjustLocationStockMap(prod, existing.toLocation, deltaBaseQty);
+          const stockState = adjustLocationStockMap(prod, stockTargetLocation, deltaBaseQty);
           tx.update(pSnap.ref, {
             currentStock: stockState.currentStock,
             locationStocks: stockState.locationStocks,
@@ -1791,8 +1824,8 @@ export async function receiveLocationTransferTransaction(
             qty: deltaQty,
             unit: item.unit,
             baseQty: deltaBaseQty,
-            warehouseFrom: existing.fromLocation,
-            warehouseTo: existing.toLocation,
+            warehouseFrom: safeFromLog,
+            warehouseTo: safeToLog,
             note: `Transfer Received (${existing.transferNumber})${receiverNote.trim() ? ` · ${receiverNote.trim()}` : ''}`,
             actorName,
             date: recvDate,
@@ -1836,7 +1869,7 @@ export async function receiveLocationTransferTransaction(
           nextStatus === 'received'
             ? `Transfer Received: ${existing.transferNumber}`
             : `Partial Transfer Received: ${existing.transferNumber}`,
-        message: `${existing.toLocation} received ${totalReceivedQty}/${existing.totalSentQty} units from ${existing.fromLocation}.`,
+        message: `${safeToLog} received ${totalReceivedQty}/${existing.totalSentQty} units from ${safeFromLog}.`,
         severity: nextStatus === 'received' ? 'info' : 'warning',
         read: false,
         createdAt: now,
@@ -1851,7 +1884,7 @@ export async function receiveLocationTransferTransaction(
         actorName,
         actorRole,
         targetId: transferId,
-        details: `${existing.transferNumber} received at ${existing.toLocation} (${totalReceivedQty}/${existing.totalSentQty})`,
+        details: `${existing.transferNumber} received at ${safeToLog} (${totalReceivedQty}/${existing.totalSentQty})`,
         timestamp: now,
       });
 
@@ -1893,6 +1926,14 @@ export async function cancelLocationTransferTransaction(
         throw new Error('Only unreceived in-transit transfers can be cancelled.');
       }
 
+      const shopSnap = await tx.get(doc(db, 'shops', shopId));
+      const ownLocations =
+        shopSnap.exists() && (shopSnap.data() as Shop).warehouses?.length
+          ? (shopSnap.data() as Shop).warehouses
+          : ['Main Store'];
+      const safeFromLog = maskLocationForNonTransferViews(existing.fromLocation, ownLocations);
+      const safeToLog = maskLocationForNonTransferViews(existing.toLocation, ownLocations);
+
       const productSnaps = await Promise.all(
         existing.items.map((item) => tx.get(doc(db, 'shops', shopId, 'products', item.productId)))
       );
@@ -1921,9 +1962,9 @@ export async function cancelLocationTransferTransaction(
           qty: item.sentQty,
           unit: item.unit,
           baseQty: item.sentBaseQty,
-          warehouseFrom: existing.toLocation,
-          warehouseTo: existing.fromLocation,
-          note: `Transfer Cancelled (${existing.transferNumber}) · Returned to ${existing.fromLocation}`,
+          warehouseFrom: safeToLog,
+          warehouseTo: safeFromLog,
+          note: `Transfer Cancelled (${existing.transferNumber}) · Returned to ${safeFromLog}`,
           actorName,
           date: cancelDate,
           createdAt: now,
@@ -1949,7 +1990,7 @@ export async function cancelLocationTransferTransaction(
         actorName,
         actorRole,
         targetId: transferId,
-        details: `Cancelled ${existing.transferNumber}; stock returned to ${existing.fromLocation}`,
+        details: `Cancelled ${existing.transferNumber}; stock returned to ${safeFromLog}`,
         timestamp: now,
       });
 

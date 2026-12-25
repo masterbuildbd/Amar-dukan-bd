@@ -1,12 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AuthSession } from '../types';
+import { AuthSession, Shop } from '../types';
 import {
   assertDeveloperPortalAllowed,
   assertShopReadAllowed,
   assertShopRecordMatchesTenant,
   assertShopWriteAllowed,
   canSessionAccessShop,
+  listTransferPeerShopDirectory,
+  maskLocationForNonTransferViews,
+  maskPeerShopNamesInText,
+  sanitizeShopAsTransferPeer,
   sanitizeShopPatchForSession,
   TenantIsolationError,
 } from './tenantSecurity';
@@ -130,3 +134,63 @@ test('sanitizeShopPatchForSession strips warehouses and protected fields for Sho
     assert.deepEqual(cleaned.warehouses, ['Main Store', 'Godown B']);
   });
 });
+
+test('sanitizeShopAsTransferPeer exposes strictly id and name only', () => {
+  const fullShop = {
+    id: 'shop-b',
+    shopCode: 'SHOPB',
+    name: 'Rahim Super Mart',
+    ownerName: 'Rahim Secret',
+    mobile: '01700000000',
+    email: 'secret@example.com',
+    address: 'Dhaka',
+    username: 'rahim',
+    passwordHash: 'hash',
+    status: 'active',
+    isDemo: false,
+    totalSalesAmount: 999999,
+    warehouses: ['Main Store'],
+  } as unknown as Shop;
+
+  const peer = sanitizeShopAsTransferPeer(fullShop);
+  assert.deepEqual(Object.keys(peer).sort(), ['id', 'name']);
+  assert.equal(peer.id, 'shop-b');
+  assert.equal(peer.name, 'Rahim Super Mart');
+});
+
+test('listTransferPeerShopDirectory isolates demo vs real shops and hides current/inactive shops', () => {
+  const makeShop = (id: string, name: string, status: Shop['status'], isDemo: boolean): Shop =>
+    ({ id, name, status, isDemo, shopCode: id.toUpperCase() } as unknown as Shop);
+
+  const all = [
+    makeShop('s1', 'Shop Alpha', 'active', false),
+    makeShop('s2', 'Shop Beta', 'active', false),
+    makeShop('s3', 'Shop Suspended', 'suspended', false),
+    makeShop('s4', 'Demo Store', 'active', true),
+  ];
+
+  const peersForReal = listTransferPeerShopDirectory(all, 's1');
+  assert.deepEqual(peersForReal, [{ id: 's2', name: 'Shop Beta' }]);
+
+  const peersForDemo = listTransferPeerShopDirectory(all, 's4');
+  assert.deepEqual(peersForDemo, []);
+});
+
+test('maskLocationForNonTransferViews and maskPeerShopNamesInText hide external shop names outside transfers', () => {
+  assert.equal(
+    maskLocationForNonTransferViews('Main Store', ['Main Store', 'Godown B']),
+    'Main Store'
+  );
+  assert.equal(
+    maskLocationForNonTransferViews('Rahim Super Mart', ['Main Store', 'Godown B']),
+    'External Branch'
+  );
+  assert.equal(
+    maskPeerShopNamesInText(
+      'Transferred 5 units to Rahim Super Mart from Main Store',
+      ['Rahim Super Mart']
+    ),
+    'Transferred 5 units to External Branch from Main Store'
+  );
+});
+
