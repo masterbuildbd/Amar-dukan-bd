@@ -11,6 +11,7 @@
         "developerEmail": { "type": "string", "maxLength": 160 },
         "developerUsername": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_.-]+$" },
         "developerPasswordHash": { "type": "string", "maxLength": 256 },
+        "developerAvatarUrl": { "type": "string", "maxLength": 160000 },
         "supportMobile": { "type": "string", "maxLength": 32 },
         "defaultDemoHours": { "type": "number" },
         "lastBackupAt": { "type": "string", "maxLength": 64 },

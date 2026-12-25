@@ -131,6 +131,7 @@ export interface PlatformConfig {
   developerEmail: string;
   developerUsername: string;
   developerPasswordHash?: string;
+  developerAvatarUrl?: string;
   supportMobile: string;
   defaultDemoHours: number;
   lastBackupAt?: string;

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -6,6 +6,7 @@ import {
   Boxes,
   Building2,
   CalendarClock,
+  Camera,
   CheckCircle2,
   ClipboardList,
   CreditCard,
@@ -36,7 +37,11 @@ import {
 import { useApp } from '../context/AppContext';
 import { hashPasswordOnServer } from '../lib/api';
 import { seedIsolatedDemoShopData } from '../lib/demoSeed';
-import { exportJsonBackup, exportRowsToExcel } from '../lib/exportUtils';
+import {
+  compressImageFileToDataUrl,
+  exportJsonBackup,
+  exportRowsToExcel,
+} from '../lib/exportUtils';
 import { ensureSampleTestShopsAndData } from '../lib/testDataSeed';
 import {
   createShopAccount,
@@ -211,15 +216,36 @@ export const DeveloperDashboard: React.FC = () => {
   // Individual Shop Report Drawer
   const [reportShop, setReportShop] = useState<Shop | null>(null);
 
+  const DEFAULT_DEV_AVATAR = '/src/assets/images/avatar_developer_admin_1796679891622.jpg';
+
   // Developer Profile Form
   const [devForm, setDevForm] = useState({
     platformName: platformConfig?.platformName || 'DokanOS Multi-Shop SaaS',
     developerName: platformConfig?.developerName || 'Platform Administrator',
     developerUsername: platformConfig?.developerUsername || 'developer',
+    developerAvatarUrl: platformConfig?.developerAvatarUrl || '',
     supportMobile: platformConfig?.supportMobile || '01700000000',
     defaultDemoHours: platformConfig?.defaultDemoHours || 24,
     newDevPassword: '',
   });
+  const [avatarError, setAvatarError] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  useEffect(() => {
+    if (!platformConfig) return;
+    setDevForm((prev) => ({
+      ...prev,
+      platformName: platformConfig.platformName || prev.platformName,
+      developerName: platformConfig.developerName || prev.developerName,
+      developerUsername: platformConfig.developerUsername || prev.developerUsername,
+      developerAvatarUrl: platformConfig.developerAvatarUrl || '',
+      supportMobile: platformConfig.supportMobile || prev.supportMobile,
+      defaultDemoHours: platformConfig.defaultDemoHours || prev.defaultDemoHours,
+    }));
+  }, [platformConfig]);
+
+  const activeDevAvatar =
+    devForm.developerAvatarUrl || platformConfig?.developerAvatarUrl || DEFAULT_DEV_AVATAR;
 
   const isRootDev = isRootDeveloperSession(session);
   const accessibleShops = useMemo(
@@ -701,6 +727,89 @@ export const DeveloperDashboard: React.FC = () => {
     }
   };
 
+  const handleDeveloperAvatarUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAvatarError(
+        language === 'bn'
+          ? 'শুধুমাত্র JPG, PNG বা WebP ছবি নির্বাচন করুন।'
+          : 'Please select a JPG, PNG, or WebP image file.'
+      );
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      setAvatarError(
+        language === 'bn'
+          ? 'ছবির সাইজ ৮ MB এর বেশি হওয়া যাবে না।'
+          : 'Image size must be 8 MB or smaller.'
+      );
+      return;
+    }
+    setAvatarError('');
+    setUploadingAvatar(true);
+    try {
+      let dataUrl = await compressImageFileToDataUrl(file, 320, 0.78);
+      if (dataUrl.length > 155000) {
+        dataUrl = await compressImageFileToDataUrl(file, 220, 0.62);
+      }
+      if (dataUrl.length > 158000) {
+        setAvatarError(
+          language === 'bn'
+            ? 'ছবিটি অনেক বড়। অনুগ্রহ করে ছোট ছবি ব্যবহার করুন।'
+            : 'Compressed image is still too large. Please pick a smaller image.'
+        );
+        return;
+      }
+      setDevForm((prev) => ({ ...prev, developerAvatarUrl: dataUrl }));
+      if (platformConfig) {
+        await savePlatformConfig({
+          ...platformConfig,
+          developerAvatarUrl: dataUrl,
+        });
+        await refreshDeveloperWorkspace();
+        setNotice(
+          language === 'bn'
+            ? 'ডেভেলপার প্রোফাইল ছবি আপডেট হয়েছে।'
+            : 'Developer profile photo updated.'
+        );
+      }
+    } catch {
+      setAvatarError(
+        language === 'bn'
+          ? 'ছবি আপলোড করতে সমস্যা হয়েছে।'
+          : 'Failed to process the selected image.'
+      );
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleResetDeveloperAvatar = async () => {
+    setAvatarError('');
+    setUploadingAvatar(true);
+    try {
+      setDevForm((prev) => ({ ...prev, developerAvatarUrl: '' }));
+      if (platformConfig) {
+        await savePlatformConfig({
+          ...platformConfig,
+          developerAvatarUrl: '',
+        });
+        await refreshDeveloperWorkspace();
+        setNotice(
+          language === 'bn'
+            ? 'ডিফল্ট ডেভেলপার ছবি রিসেট করা হয়েছে।'
+            : 'Developer profile photo reset to default.'
+        );
+      }
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   const handleSaveDevSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!platformConfig) return;
@@ -715,6 +824,7 @@ export const DeveloperDashboard: React.FC = () => {
         platformName: devForm.platformName.trim(),
         developerName: devForm.developerName.trim(),
         developerUsername: devForm.developerUsername.trim(),
+        developerAvatarUrl: devForm.developerAvatarUrl,
         supportMobile: devForm.supportMobile.trim(),
         defaultDemoHours: Number(devForm.defaultDemoHours) || 24,
         ...(passwordHash ? { developerPasswordHash: passwordHash } : {}),
@@ -893,7 +1003,7 @@ export const DeveloperDashboard: React.FC = () => {
             <>
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src="/src/assets/images/avatar_developer_admin_1796679891622.jpg"
+                  src={activeDevAvatar}
                   alt="Developer Admin"
                   referrerPolicy="no-referrer"
                   className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
@@ -933,7 +1043,7 @@ export const DeveloperDashboard: React.FC = () => {
               title={language === 'bn' ? 'মেনু দেখুন' : 'Show menu'}
             >
               <img
-                src="/src/assets/images/avatar_developer_admin_1796679891622.jpg"
+                src={activeDevAvatar}
                 alt="Developer Admin"
                 referrerPolicy="no-referrer"
                 className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
@@ -2238,8 +2348,78 @@ export const DeveloperDashboard: React.FC = () => {
 
           {/* DEVELOPER SETTINGS */}
           {tab === 'settings' && (
-            <form onSubmit={handleSaveDevSettings} className="erp-card p-6 max-w-2xl space-y-4">
+            <form onSubmit={handleSaveDevSettings} className="erp-card p-6 max-w-2xl space-y-5">
               <h2 className="text-base font-semibold text-slate-900">Developer Profile & Platform Settings</h2>
+
+              {/* Developer Profile Photo Uploader */}
+              <div className="flex flex-wrap items-center gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="relative shrink-0">
+                  <img
+                    src={activeDevAvatar}
+                    alt={devForm.developerName || 'Developer Admin'}
+                    referrerPolicy="no-referrer"
+                    className="w-20 h-20 rounded-xl object-cover border border-slate-200 bg-white shadow-xs"
+                  />
+                  <label
+                    className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white flex items-center justify-center shadow-sm cursor-pointer transition-colors"
+                    title={language === 'bn' ? 'ছবি পরিবর্তন করুন' : 'Change photo'}
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      disabled={uploadingAvatar}
+                      onChange={handleDeveloperAvatarUpload}
+                    />
+                  </label>
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="text-sm font-semibold text-slate-900">
+                    {language === 'bn' ? 'ডেভেলপার প্রোফাইল ছবি' : 'Developer Profile Photo'}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {language === 'bn'
+                      ? 'JPG, PNG বা WebP (সর্বোচ্চ ৮ MB) · আপলোড করলে স্বয়ংক্রিয়ভাবে সংরক্ষিত হবে।'
+                      : 'JPG, PNG, or WebP (max 8 MB) · Automatically compressed and saved to your profile.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingAvatar
+                          ? language === 'bn' ? 'আপলোড হচ্ছে...' : 'Uploading...'
+                          : language === 'bn' ? 'ছবি পরিবর্তন করুন' : 'Change Photo'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={uploadingAvatar}
+                        onChange={handleDeveloperAvatarUpload}
+                      />
+                    </label>
+                    {devForm.developerAvatarUrl && (
+                      <button
+                        type="button"
+                        disabled={uploadingAvatar}
+                        onClick={handleResetDeveloperAvatar}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 text-slate-700 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{language === 'bn' ? 'রিসেট করুন' : 'Reset Default'}</span>
+                      </button>
+                    )}
+                  </div>
+                  {avatarError && (
+                    <div className="text-[11px] font-medium text-rose-600 pt-0.5">
+                      {avatarError}
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Platform Name</label>
