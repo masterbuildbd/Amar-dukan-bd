@@ -69,6 +69,7 @@ import {
   SHOP_MODEL_PRESETS,
 } from '../lib/shopModules';
 import { sanitizeShopForClient, sanitizeStaffForClient } from '../lib/tenantSecurity';
+import { readInitialPortalTab, usePortalHistory } from '../lib/usePortalHistory';
 import { Shop, ShopCatalogKey, ShopModelType, SubscriptionStatus } from '../types';
 import { DeveloperProductControl } from './developer/DeveloperProductControl';
 import { DeveloperPurchaseRequests } from './developer/DeveloperPurchaseRequests';
@@ -93,6 +94,24 @@ type DevTab =
   | 'backups'
   | 'settings';
 
+const DEV_TAB_IDS: readonly DevTab[] = [
+  'overview',
+  'shops',
+  'products',
+  'prnControl',
+  'poControl',
+  'grnControl',
+  'transferOutControl',
+  'transferInControl',
+  'purchaseRequests',
+  'managers',
+  'subscriptions',
+  'demos',
+  'notifications',
+  'backups',
+  'settings',
+];
+
 export const DeveloperDashboard: React.FC = () => {
   const {
     firebaseUser,
@@ -110,7 +129,9 @@ export const DeveloperDashboard: React.FC = () => {
     loadShopWorkspace,
   } = useApp();
 
-  const [tab, setTab] = useState<DevTab>('overview');
+  const [tab, setTab] = useState<DevTab>(() =>
+    readInitialPortalTab<DevTab>('dev', 'overview', DEV_TAB_IDS)
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -159,6 +180,38 @@ export const DeveloperDashboard: React.FC = () => {
   // Password Reset Modal
   const [resetShop, setResetShop] = useState<Shop | null>(null);
   const [newShopPass, setNewShopPass] = useState('');
+
+  usePortalHistory<DevTab>({
+    portal: 'dev',
+    activeTab: tab,
+    defaultTab: 'overview',
+    validTabs: DEV_TAB_IDS,
+    onRestoreTab: setTab,
+    onBeforeBack: () => {
+      if (showLogoutConfirm) {
+        setShowLogoutConfirm(false);
+        return true;
+      }
+      if (resetShop) {
+        setResetShop(null);
+        return true;
+      }
+      if (showShopModal) {
+        setShowShopModal(false);
+        return true;
+      }
+      if (controlShop) {
+        setControlShop(null);
+        return true;
+      }
+      if (mobileMenuOpen || sidebarExpanded) {
+        setMobileMenuOpen(false);
+        setSidebarExpanded(false);
+        return true;
+      }
+      return false;
+    },
+  });
 
   // Extend Subscription Modal
   const [subShop, setSubShop] = useState<Shop | null>(null);

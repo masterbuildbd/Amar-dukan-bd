@@ -30,6 +30,7 @@ import { t } from '../lib/i18n';
 import { hasPermission } from '../lib/permissions';
 import { isShopModuleEnabled } from '../lib/shopModules';
 import { seedFullWorkflowDemoData } from '../lib/workflowDemoSeed';
+import { readInitialPortalTab, usePortalHistory } from '../lib/usePortalHistory';
 import { PermissionKey } from '../types';
 import { CustomersAndSms } from './shop/CustomersAndSms';
 import { FinanceAndReports } from './shop/FinanceAndReports';
@@ -44,6 +45,30 @@ import { PurchasesAndSuppliers } from './shop/PurchasesAndSuppliers';
 import { LogoutConfirmModal } from './LogoutConfirmModal';
 import { ShopOverview } from './shop/ShopOverview';
 
+const SHOP_NAV_IDS = [
+  'overview',
+  'pos',
+  'invoices',
+  'products',
+  'inventory',
+  'transfer_out',
+  'transfer_in',
+  'prn',
+  'po',
+  'gr',
+  'purchases',
+  'suppliers',
+  'customers',
+  'sms',
+  'profit',
+  'expenses',
+  'accounts',
+  'reports',
+  'hr',
+  'notifications',
+  'settings',
+] as const;
+
 export const ShopDashboard: React.FC = () => {
   const {
     firebaseUser,
@@ -55,7 +80,9 @@ export const ShopDashboard: React.FC = () => {
     disconnectAccount,
     refreshActiveShop,
   } = useApp();
-  const [activeNav, setActiveNav] = useState('overview');
+  const [activeNav, setActiveNav] = useState<string>(() =>
+    readInitialPortalTab('shop', 'overview', SHOP_NAV_IDS)
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
@@ -63,6 +90,26 @@ export const ShopDashboard: React.FC = () => {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const autoSeededShopRef = useRef<string | null>(null);
   const isSidebarOpen = mobileMenuOpen || sidebarExpanded;
+
+  usePortalHistory({
+    portal: 'shop',
+    activeTab: activeNav,
+    defaultTab: 'overview',
+    validTabs: SHOP_NAV_IDS,
+    onRestoreTab: setActiveNav,
+    onBeforeBack: () => {
+      if (showLogoutConfirm) {
+        setShowLogoutConfirm(false);
+        return true;
+      }
+      if (mobileMenuOpen || sidebarExpanded) {
+        setMobileMenuOpen(false);
+        setSidebarExpanded(false);
+        return true;
+      }
+      return false;
+    },
+  });
 
   const navItems: {
     id: string;
