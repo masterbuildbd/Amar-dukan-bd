@@ -947,7 +947,22 @@ export const DeveloperDashboard: React.FC = () => {
   ];
 
   const navItems = allNavItems.filter((n) => n.show);
-  const activeTitle = navItems.find((i) => i.id === tab)?.label || (language === 'bn' ? 'প্ল্যাটফর্ম ওভারভিউ' : 'Platform Overview');
+  const canAccessTab = (t: DevTab): boolean =>
+    t === 'purchaseRequests'
+      ? hasPlatformPermission(session, 'shops.view')
+      : navItems.some((n) => n.id === t);
+  const effectiveTab: DevTab = canAccessTab(tab) ? tab : 'overview';
+
+  useEffect(() => {
+    if (!session) return;
+    if (tab !== effectiveTab) {
+      setTab('overview');
+    }
+  }, [session, tab, effectiveTab]);
+
+  const activeTitle =
+    navItems.find((i) => i.id === effectiveTab)?.label ||
+    (language === 'bn' ? 'প্ল্যাটফর্ম ওভারভিউ' : 'Platform Overview');
 
   const handleLoadTestData = async () => {
     setBusy(true);
@@ -1062,7 +1077,7 @@ export const DeveloperDashboard: React.FC = () => {
               isSidebarOpen && (idx === 0 || navItems[idx - 1].group !== item.group);
             const showCollapsedDivider =
               !isSidebarOpen && idx > 0 && navItems[idx - 1].group !== item.group;
-            const isActive = tab === item.id;
+            const isActive = effectiveTab === item.id;
             const hasBadge = typeof item.badge === 'number' && item.badge > 0;
             return (
               <React.Fragment key={item.id}>
@@ -1168,7 +1183,7 @@ export const DeveloperDashboard: React.FC = () => {
                 type="button"
                 onClick={() => setTab('notifications')}
                 className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium border rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                  tab === 'notifications'
+                  effectiveTab === 'notifications'
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
@@ -1259,7 +1274,7 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* OVERVIEW */}
-          {tab === 'overview' && (
+          {effectiveTab === 'overview' && (
             <div className="space-y-6">
               {/* Executive Control Plane Action Header (Mirrors ShopOverview) */}
               <div className="erp-card p-5 flex flex-wrap items-center justify-between gap-4">
@@ -1610,7 +1625,7 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* SHOPS MANAGEMENT */}
-          {tab === 'shops' && (
+          {effectiveTab === 'shops' && hasPlatformPermission(session, 'shops.view') && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-md bg-white border border-slate-200 rounded-lg px-3 py-2">
@@ -1830,17 +1845,19 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* SEPARATE PRODUCT CONTROL SYSTEM */}
-          {tab === 'products' && (
+          {effectiveTab === 'products' &&
+            (hasPlatformPermission(session, 'products.manage_any') ||
+              hasPlatformPermission(session, 'products.permissions')) && (
             <DeveloperProductControl shops={accessibleShops} initialShopId={productControlShopId} />
           )}
 
           {/* PLATFORM MANAGERS & HR USERS */}
-          {tab === 'managers' && isRootDev && (
+          {effectiveTab === 'managers' && isRootDev && (
             <PlatformManagersPanel shops={allShops} />
           )}
 
           {/* SUBSCRIPTIONS */}
-          {tab === 'subscriptions' && (
+          {effectiveTab === 'subscriptions' && hasPlatformPermission(session, 'subscriptions.manage') && (
             <div className="space-y-6">
               <div className="erp-card overflow-hidden">
                 <div className="erp-card-header">
@@ -1967,7 +1984,7 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* DEMO & TEST COPY MANAGEMENT */}
-          {tab === 'demos' && (
+          {effectiveTab === 'demos' && isRootDev && (
             <div className="space-y-6">
               <div className="erp-card p-5 flex flex-wrap items-end justify-between gap-4">
                 <form onSubmit={handleCreateDemoShop} className="flex flex-wrap items-end gap-3 flex-1">
@@ -2109,31 +2126,32 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* DEVELOPER OPERATIONS & TRANSFERS CONTROL */}
-          {(tab === 'purchaseRequests' ||
-            tab === 'prnControl' ||
-            tab === 'poControl' ||
-            tab === 'grnControl' ||
-            tab === 'transferOutControl' ||
-            tab === 'transferInControl') && (
+          {(effectiveTab === 'purchaseRequests' ||
+            effectiveTab === 'prnControl' ||
+            effectiveTab === 'poControl' ||
+            effectiveTab === 'grnControl' ||
+            effectiveTab === 'transferOutControl' ||
+            effectiveTab === 'transferInControl') &&
+            hasPlatformPermission(session, 'shops.view') && (
             <DeveloperPurchaseRequests
               shops={accessibleShops}
               initialMode={
-                tab === 'poControl'
+                effectiveTab === 'poControl'
                   ? 'po'
-                  : tab === 'grnControl'
+                  : effectiveTab === 'grnControl'
                     ? 'grn'
-                    : tab === 'transferOutControl'
+                    : effectiveTab === 'transferOutControl'
                       ? 'transfer_out'
-                      : tab === 'transferInControl'
+                      : effectiveTab === 'transferInControl'
                         ? 'transfer_in'
                         : 'prn'
               }
-              lockedMode={tab !== 'purchaseRequests'}
+              lockedMode={effectiveTab !== 'purchaseRequests'}
             />
           )}
 
           {/* PLATFORM AUDIT & SUBSCRIPTION NOTIFICATIONS */}
-          {tab === 'notifications' && (
+          {effectiveTab === 'notifications' && isRootDev && (
             <div className="space-y-6">
               <div className="erp-card p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -2293,7 +2311,7 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* DATABASE BACKUPS */}
-          {tab === 'backups' && (
+          {effectiveTab === 'backups' && hasPlatformPermission(session, 'backups.manage') && (
             <div className="erp-card p-6 space-y-5">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">Platform Database Backup Management</h2>
@@ -2347,7 +2365,7 @@ export const DeveloperDashboard: React.FC = () => {
           )}
 
           {/* DEVELOPER SETTINGS */}
-          {tab === 'settings' && (
+          {effectiveTab === 'settings' && isRootDev && (
             <form onSubmit={handleSaveDevSettings} className="erp-card p-6 max-w-2xl space-y-5">
               <h2 className="text-base font-semibold text-slate-900">Developer Profile & Platform Settings</h2>
 
@@ -2495,7 +2513,7 @@ export const DeveloperDashboard: React.FC = () => {
             type="button"
             onClick={() => setTab('overview')}
             className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
-              tab === 'overview' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+              effectiveTab === 'overview' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
             }`}
           >
             <LayoutDashboard className="w-4 h-4 mb-0.5" />
@@ -2506,7 +2524,7 @@ export const DeveloperDashboard: React.FC = () => {
               type="button"
               onClick={() => setTab('shops')}
               className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
-                tab === 'shops' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+                effectiveTab === 'shops' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
               }`}
             >
               <Boxes className="w-4 h-4 mb-0.5" />
@@ -2519,7 +2537,7 @@ export const DeveloperDashboard: React.FC = () => {
               type="button"
               onClick={() => setTab('products')}
               className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
-                tab === 'products' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+                effectiveTab === 'products' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
               }`}
             >
               <Package className="w-4 h-4 mb-0.5" />
@@ -2531,7 +2549,7 @@ export const DeveloperDashboard: React.FC = () => {
               type="button"
               onClick={() => setTab('notifications')}
               className={`flex-1 flex flex-col items-center justify-center py-1 rounded-lg text-[11px] font-medium ${
-                tab === 'notifications' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
+                effectiveTab === 'notifications' ? 'text-emerald-700 bg-emerald-50' : 'text-slate-600'
               }`}
             >
               <Bell className="w-4 h-4 mb-0.5" />

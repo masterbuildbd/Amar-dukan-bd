@@ -3,10 +3,12 @@ import {
   Bell,
   Check,
   Download,
+  Pencil,
   Plus,
   Shield,
   Trash2,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { hashPasswordOnServer } from '../../lib/api';
@@ -19,6 +21,7 @@ import {
   upsertShopSubdoc,
 } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
+import { ATTENDANCE_STATUS_OPTIONS } from '../../lib/hrCalculations';
 import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../lib/permissions';
 import { sanitizeShopForClient, sanitizeStaffForClient } from '../../lib/tenantSecurity';
 import { useBackLayer } from '../../lib/usePortalHistory';
@@ -89,6 +92,18 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
     permissions: DEFAULT_ROLE_PERMISSIONS.Cashier as PermissionKey[],
   });
 
+  // Edit Existing Staff Role / Permissions / Password Modal
+  const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
+  const [editStaffForm, setEditStaffForm] = useState({
+    name: '',
+    mobile: '',
+    role: 'Cashier' as StaffRole,
+    status: 'active' as StaffMember['status'],
+    permissions: [] as PermissionKey[],
+    newPassword: '',
+  });
+  useBackLayer(Boolean(editingStaff), () => setEditingStaff(null));
+
   // Shop Profile & Customization Form
   const [profileForm, setProfileForm] = useState(() => ({
     name: activeShopData?.shop.name || '',
@@ -128,11 +143,12 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
     }
     setBusy(true);
     try {
+      const existing = empForm.id ? employees.find((x) => x.id === empForm.id) : undefined;
       const id = empForm.id || makeId('emp');
       const emp: Employee = {
         id,
         shopId: shop.id,
-        employeeCode: `EMP-${String(employees.length + 1).padStart(3, '0')}`,
+        employeeCode: existing?.employeeCode || `EMP-${String(employees.length + 1).padStart(3, '0')}`,
         name: empForm.name.trim(),
         photoUrl: empForm.photoUrl,
         mobile: empForm.mobile.trim(),
@@ -150,7 +166,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
         basicSalary: Number(empForm.basicSalary) || 0,
         status: empForm.status,
         customFields: empForm.customFields,
-        createdAt: new Date().toISOString(),
+        createdAt: existing?.createdAt || new Date().toISOString(),
       };
       await upsertShopSubdoc(shop.id, 'employees', emp);
       await refreshActiveShop();
@@ -168,6 +184,19 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
     if (!emp) return;
     setBusy(true);
     try {
+      const isTimeOnly = hrForm.recordType === 'attendance' || hrForm.recordType === 'leave';
+      const isMoneyOnly = hrForm.recordType === 'salary' || hrForm.recordType === 'advance';
+      const normalizedAmount = isTimeOnly ? 0 : Math.max(0, Number(hrForm.amount) || 0);
+      const normalizedHours = isMoneyOnly ? 0 : Math.max(0, Number(hrForm.hours) || 0);
+      const normalizedStatus =
+        hrForm.recordType === 'overtime'
+          ? 'Overtime'
+          : hrForm.recordType === 'salary'
+            ? 'Paid'
+            : hrForm.recordType === 'advance'
+              ? 'Advance'
+              : hrForm.status || 'Present';
+
       const rec: HrRecord = {
         id: makeId('hr'),
         shopId: shop.id,
@@ -176,23 +205,23 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
         employeeName: emp.name,
         date: hrForm.date,
         month: hrForm.date.slice(0, 7),
-        status: hrForm.status,
-        hours: hrForm.hours,
-        amount: hrForm.amount,
+        status: normalizedStatus,
+        hours: normalizedHours,
+        amount: normalizedAmount,
         paymentMethod: hrForm.paymentMethod,
         note: hrForm.note.trim(),
         createdAt: new Date().toISOString(),
       };
       await upsertShopSubdoc(shop.id, 'hrRecords', rec);
 
-      if ((hrForm.recordType === 'salary' || hrForm.recordType === 'advance') && hrForm.amount > 0) {
+      if ((hrForm.recordType === 'salary' || hrForm.recordType === 'advance') && normalizedAmount > 0) {
         const pay: PaymentRecord = {
           id: makeId('pay'),
           shopId: shop.id,
           ledgerType: 'salary_payment',
           partyId: emp.id,
           partyName: emp.name,
-          amount: Number(hrForm.amount),
+          amount: normalizedAmount,
           method: hrForm.paymentMethod,
           reference: `SAL-${hrForm.date}`,
           note: `${hrForm.recordType} payment`,
@@ -203,6 +232,11 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
       }
 
       await refreshActiveShop();
+      setHrForm((prev) => ({
+        ...prev,
+        note: '',
+        amount: prev.recordType === 'salary' ? emp.basicSalary || 0 : 0,
+      }));
       setNotice(`Recorded ${hrForm.recordType} for ${emp.name}.`);
     } finally {
       setBusy(false);
@@ -246,6 +280,56 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
         permissions: DEFAULT_ROLE_PERMISSIONS.Cashier,
       });
       setNotice(`Created staff login "${member.username}" (${member.role}).`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEditStaff = (st: StaffMember) => {
+    setEditingStaff(st);
+    setEditStaffForm({
+      name: st.name,
+      mobile: st.mobile || '',
+      role: st.role,
+      status: st.status,
+      permissions: [...(st.permissions || [])],
+      newPassword: '',
+    });
+  };
+
+  const handleUpdateStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStaff) return;
+    if (editStaffForm.newPassword && editStaffForm.newPassword.length < 4) {
+      setNotice('New password must be at least 4 characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const updatedPasswordHash = editStaffForm.newPassword
+        ? await hashPasswordOnServer(editStaffForm.newPassword)
+        : editingStaff.passwordHash;
+      const updated: StaffMember = {
+        ...editingStaff,
+        name: editStaffForm.name.trim() || editingStaff.name,
+        mobile: editStaffForm.mobile.trim(),
+        role: editStaffForm.role,
+        status: editStaffForm.status,
+        permissions: editStaffForm.permissions,
+        ...(updatedPasswordHash ? { passwordHash: updatedPasswordHash } : {}),
+      };
+      await upsertShopSubdoc(shop.id, 'staff', updated);
+      await logShopActivity(
+        shop.id,
+        'STAFF_UPDATED',
+        'RBAC',
+        session.actorName,
+        session.role,
+        `Updated ${updated.username} role to ${updated.role} (${updated.permissions.length} permissions, ${updated.status})`
+      );
+      await refreshActiveShop();
+      setEditingStaff(null);
+      setNotice(`Updated permissions and profile for "${updated.username}".`);
     } finally {
       setBusy(false);
     }
@@ -349,6 +433,26 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
             <button
               type="button"
               onClick={() => {
+                setEmpForm({
+                  id: '',
+                  name: '',
+                  photoUrl: '',
+                  mobile: '',
+                  emergencyContact: '',
+                  gender: 'Male',
+                  dob: '1998-01-01',
+                  presentAddress: '',
+                  permanentAddress: '',
+                  nidNumber: '',
+                  nidImageUrl: '',
+                  birthCertUrl: '',
+                  joiningDate: todayISO(),
+                  designation: 'Sales Associate',
+                  department: 'Sales',
+                  basicSalary: 15000,
+                  status: 'active',
+                  customFields: {},
+                });
                 setDocReviewStep(false);
                 setShowEmpModal(true);
               }}
@@ -396,8 +500,60 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                         <td className="erp-td text-right font-mono-num font-semibold text-slate-900">
                           {formatBDT(e.basicSalary, language)}
                         </td>
-                        <td className="erp-td capitalize font-semibold text-emerald-700">{e.status}</td>
-                        <td className="erp-td text-right">
+                        <td className="erp-td">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-semibold rounded-full border capitalize ${
+                              e.status === 'active'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : e.status === 'on_leave'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                e.status === 'active'
+                                  ? 'bg-emerald-500'
+                                  : e.status === 'on_leave'
+                                    ? 'bg-amber-500'
+                                    : 'bg-slate-400'
+                              }`}
+                            />
+                            {e.status.replace('_', ' ')}
+                          </span>
+                        </td>
+                        <td className="erp-td text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmpForm({
+                                id: e.id,
+                                name: e.name,
+                                photoUrl: e.photoUrl || '',
+                                mobile: e.mobile || '',
+                                emergencyContact: e.emergencyContact || '',
+                                gender: e.gender || 'Male',
+                                dob: e.dob || '1998-01-01',
+                                presentAddress: e.presentAddress || '',
+                                permanentAddress: e.permanentAddress || '',
+                                nidNumber: e.nidNumber || '',
+                                nidImageUrl: e.nidImageUrl || '',
+                                birthCertUrl: e.birthCertUrl || '',
+                                joiningDate: e.joiningDate || todayISO(),
+                                designation: e.designation || '',
+                                department: e.department || 'Sales',
+                                basicSalary: e.basicSalary || 0,
+                                status: e.status || 'active',
+                                customFields: e.customFields || {},
+                              });
+                              setDocReviewStep(false);
+                              setShowEmpModal(true);
+                            }}
+                            className="p-1.5 text-slate-600 hover:bg-slate-100 rounded mr-1"
+                            title="Edit Employee"
+                          >
+                            <Pencil className="w-3.5 h-3.5 inline" />
+                          </button>
                           <button
                             type="button"
                             onClick={async () => {
@@ -434,7 +590,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                   setHrForm({
                     ...hrForm,
                     employeeId: e.target.value,
-                    amount: emp?.basicSalary || 0,
+                    amount: hrForm.recordType === 'salary' ? emp?.basicSalary || 0 : 0,
                   });
                 }}
                 className="erp-select"
@@ -450,9 +606,26 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
               <div className="grid grid-cols-2 gap-3">
                 <select
                   value={hrForm.recordType}
-                  onChange={(e) =>
-                    setHrForm({ ...hrForm, recordType: e.target.value as HrRecord['recordType'] })
-                  }
+                  onChange={(e) => {
+                    const nextType = e.target.value as HrRecord['recordType'];
+                    const emp = employees.find((x) => x.id === hrForm.employeeId);
+                    setHrForm({
+                      ...hrForm,
+                      recordType: nextType,
+                      status:
+                        nextType === 'leave'
+                          ? 'Paid Leave'
+                          : nextType === 'overtime'
+                            ? 'Overtime'
+                            : nextType === 'salary'
+                              ? 'Paid'
+                              : nextType === 'advance'
+                                ? 'Advance'
+                                : 'Present',
+                      hours: nextType === 'attendance' ? 8 : nextType === 'overtime' ? 2 : 0,
+                      amount: nextType === 'salary' ? emp?.basicSalary || 0 : 0,
+                    });
+                  }}
                   className="erp-select"
                 >
                   <option value="attendance">Daily Attendance</option>
@@ -470,18 +643,54 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
               </div>
               {hrForm.recordType === 'attendance' || hrForm.recordType === 'leave' ? (
                 <div className="grid grid-cols-2 gap-3">
-                  <input
-                    type="text"
-                    placeholder="Status (Present/Absent/Sick)"
+                  <select
                     value={hrForm.status}
                     onChange={(e) => setHrForm({ ...hrForm, status: e.target.value })}
-                    className="erp-input"
+                    className="erp-select"
+                  >
+                    {hrForm.recordType === 'leave' ? (
+                      <>
+                        <option value="Paid Leave">Paid Leave</option>
+                        <option value="Sick Leave">Sick Leave</option>
+                        <option value="Unpaid Leave">Unpaid Leave</option>
+                        <option value="Annual Leave">Annual Leave</option>
+                      </>
+                    ) : (
+                      ATTENDANCE_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    placeholder="Hours"
+                    value={hrForm.hours}
+                    onChange={(e) => setHrForm({ ...hrForm, hours: Number(e.target.value) || 0 })}
+                    className="erp-input font-mono-num"
+                  />
+                </div>
+              ) : hrForm.recordType === 'overtime' ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    placeholder="OT Hours"
+                    value={hrForm.hours || ''}
+                    onChange={(e) => setHrForm({ ...hrForm, hours: Number(e.target.value) || 0 })}
+                    className="erp-input font-mono-num"
                   />
                   <input
                     type="number"
-                    placeholder="Hours"
-                    value={hrForm.hours}
-                    onChange={(e) => setHrForm({ ...hrForm, hours: Number(e.target.value) })}
+                    min={0}
+                    step="any"
+                    placeholder="OT Pay (৳)"
+                    value={hrForm.amount || ''}
+                    onChange={(e) => setHrForm({ ...hrForm, amount: Number(e.target.value) || 0 })}
                     className="erp-input font-mono-num"
                   />
                 </div>
@@ -489,9 +698,11 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                 <div className="grid grid-cols-2 gap-3">
                   <input
                     type="number"
+                    min={0}
+                    step="any"
                     placeholder="Amount (৳)"
-                    value={hrForm.amount}
-                    onChange={(e) => setHrForm({ ...hrForm, amount: Number(e.target.value) })}
+                    value={hrForm.amount || ''}
+                    onChange={(e) => setHrForm({ ...hrForm, amount: Number(e.target.value) || 0 })}
                     className="erp-input font-mono-num"
                   />
                   <select
@@ -527,8 +738,9 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
             <div className="lg:col-span-7 erp-card overflow-hidden">
               <div className="erp-card-header">
                 <h3 className="text-sm font-semibold text-slate-900">Attendance & Salary Ledger</h3>
+                <span className="text-xs font-mono-num text-slate-500">{hrRecords.length} entries</span>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
                 <table className="w-full text-left">
                   <thead className="erp-thead">
                     <tr>
@@ -537,22 +749,53 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                       <th className="erp-th">Employee</th>
                       <th className="erp-th text-right">Hours / Amount</th>
                       <th className="erp-th">Note</th>
+                      <th className="erp-th text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {[...hrRecords]
-                      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))
-                      .map((h) => (
-                        <tr key={h.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="erp-td font-mono-num text-slate-600">{formatBDDate(h.date, language)}</td>
-                          <td className="erp-td capitalize font-semibold text-slate-800">{h.recordType}</td>
-                          <td className="erp-td text-slate-800">{h.employeeName}</td>
-                          <td className="erp-td text-right font-mono-num text-slate-900">
-                            {h.amount ? formatBDT(h.amount, language) : `${h.hours || 0}h · ${h.status}`}
-                          </td>
-                          <td className="erp-td text-slate-500">{h.note}</td>
-                        </tr>
-                      ))}
+                    {hrRecords.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-10 text-center text-xs text-slate-500">
+                          No HR records logged yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      [...hrRecords]
+                        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''))
+                        .map((h) => (
+                          <tr key={h.id} className="hover:bg-slate-50/70 transition-colors">
+                            <td className="erp-td font-mono-num text-slate-600 whitespace-nowrap">
+                              {formatBDDate(h.date, language)}
+                            </td>
+                            <td className="erp-td capitalize font-semibold text-slate-800 whitespace-nowrap">
+                              {h.recordType}
+                            </td>
+                            <td className="erp-td text-slate-800">{h.employeeName}</td>
+                            <td className="erp-td text-right font-mono-num text-slate-900 whitespace-nowrap">
+                              {h.recordType === 'overtime'
+                                ? `${h.hours || 0}h · ${formatBDT(h.amount || 0, language)}`
+                                : h.recordType === 'salary' || h.recordType === 'advance'
+                                  ? formatBDT(h.amount || 0, language)
+                                  : `${h.hours || 0}h · ${h.status}`}
+                            </td>
+                            <td className="erp-td text-slate-500 max-w-[180px] truncate">{h.note || '—'}</td>
+                            <td className="erp-td text-right">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deleteShopSubdoc(shop.id, 'hrRecords', h.id);
+                                  await refreshActiveShop();
+                                  setNotice(`Deleted ${h.recordType} record for ${h.employeeName}.`);
+                                }}
+                                className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
+                                title="Delete HR entry"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 inline" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -665,27 +908,59 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {staff.map((st) => (
-                    <tr key={st.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="erp-td font-semibold text-slate-900">{st.name}</td>
-                      <td className="erp-td font-mono-num text-slate-700">{st.username}</td>
-                      <td className="erp-td text-slate-700">{st.role}</td>
-                      <td className="erp-td text-slate-500 font-mono-num">{st.permissions.length} granted</td>
-                      <td className="erp-td text-right">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteShopSubdoc(shop.id, 'staff', st.id);
-                            await refreshActiveShop();
-                          }}
-                          className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
-                          title="Delete Staff Account"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
+                  {staff.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-500">
+                        No staff accounts created yet.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    staff.map((st) => (
+                      <tr key={st.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="erp-td">
+                          <div className="font-semibold text-slate-900">{st.name}</div>
+                          <div className="text-[11px] text-slate-400">{st.mobile || '—'}</div>
+                        </td>
+                        <td className="erp-td font-mono-num text-slate-700">{st.username}</td>
+                        <td className="erp-td">
+                          <div className="text-slate-800 font-medium">{st.role}</div>
+                          <span
+                            className={`inline-block mt-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded border uppercase ${
+                              st.status === 'active'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            {st.status}
+                          </span>
+                        </td>
+                        <td className="erp-td text-slate-600 font-mono-num">
+                          {st.permissions.length} granted
+                        </td>
+                        <td className="erp-td text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openEditStaff(st)}
+                            className="p-1.5 text-slate-700 hover:bg-slate-100 rounded mr-1"
+                            title="Edit Role & Permissions"
+                          >
+                            <Pencil className="w-3.5 h-3.5 inline" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteShopSubdoc(shop.id, 'staff', st.id);
+                              await refreshActiveShop();
+                            }}
+                            className="p-1.5 text-rose-600 hover:bg-rose-50 rounded"
+                            title="Delete Staff Account"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 inline" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -1089,7 +1364,11 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-semibold text-slate-900">
-                {docReviewStep ? 'Review Uploaded Employee Documents & Save' : 'Register New Employee'}
+                {docReviewStep
+                  ? 'Review Uploaded Employee Documents & Save'
+                  : empForm.id
+                    ? 'Edit Employee Profile'
+                    : 'Register New Employee'}
               </h3>
               <button
                 type="button"
@@ -1140,12 +1419,31 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                   className="erp-input"
                 />
                 <input
+                  type="text"
+                  placeholder="Department (e.g. Sales, Kitchen)"
+                  value={empForm.department}
+                  onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })}
+                  className="erp-input"
+                />
+                <input
                   type="number"
+                  min={0}
                   placeholder="Basic Salary (৳)"
-                  value={empForm.basicSalary}
-                  onChange={(e) => setEmpForm({ ...empForm, basicSalary: Number(e.target.value) })}
+                  value={empForm.basicSalary || ''}
+                  onChange={(e) => setEmpForm({ ...empForm, basicSalary: Number(e.target.value) || 0 })}
                   className="erp-input font-mono-num"
                 />
+                <select
+                  value={empForm.status}
+                  onChange={(e) =>
+                    setEmpForm({ ...empForm, status: e.target.value as Employee['status'] })
+                  }
+                  className="erp-select"
+                >
+                  <option value="active">Active</option>
+                  <option value="on_leave">On Leave</option>
+                  <option value="inactive">Inactive</option>
+                </select>
                 <input
                   type="text"
                   placeholder="Present Address"
@@ -1238,6 +1536,169 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
                 {!docReviewStep && (empForm.nidImageUrl || empForm.birthCertUrl)
                   ? 'Review Documents'
                   : 'Save Employee Profile'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* EDIT STAFF ROLE & PERMISSIONS MODAL */}
+      {editingStaff && (
+        <div className="erp-modal-overlay">
+          <form
+            onSubmit={handleUpdateStaff}
+            className="erp-modal-panel max-w-lg space-y-4 my-8"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">
+                  Edit Staff Permissions — {editingStaff.username}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Update role, granted permissions, account status, or reset login password.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingStaff(null)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  value={editStaffForm.name}
+                  onChange={(e) => setEditStaffForm({ ...editStaffForm, name: e.target.value })}
+                  className="erp-input"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Mobile</label>
+                <input
+                  type="text"
+                  value={editStaffForm.mobile}
+                  onChange={(e) => setEditStaffForm({ ...editStaffForm, mobile: e.target.value })}
+                  className="erp-input"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
+                <select
+                  value={editStaffForm.role}
+                  onChange={(e) => {
+                    const r = e.target.value as StaffRole;
+                    setEditStaffForm({
+                      ...editStaffForm,
+                      role: r,
+                      permissions: [...DEFAULT_ROLE_PERMISSIONS[r]],
+                    });
+                  }}
+                  className="erp-select"
+                >
+                  {Object.keys(DEFAULT_ROLE_PERMISSIONS).map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Account Status</label>
+                <select
+                  value={editStaffForm.status}
+                  onChange={(e) =>
+                    setEditStaffForm({
+                      ...editStaffForm,
+                      status: e.target.value as StaffMember['status'],
+                    })
+                  }
+                  className="erp-select"
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive (Disabled)</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Reset Password (leave blank to keep current)
+              </label>
+              <input
+                type="password"
+                placeholder="New password (min 4 characters)"
+                value={editStaffForm.newPassword}
+                onChange={(e) => setEditStaffForm({ ...editStaffForm, newPassword: e.target.value })}
+                className="erp-input"
+              />
+            </div>
+
+            <div className="border border-slate-200 rounded-lg p-3 max-h-60 overflow-y-auto space-y-1.5 bg-slate-50/50">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-xs font-semibold text-slate-700">
+                  Permissions ({editStaffForm.permissions.length}/{ALL_PERMISSIONS.length})
+                </span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditStaffForm({
+                        ...editStaffForm,
+                        permissions: ALL_PERMISSIONS.map((p) => p.key),
+                      })
+                    }
+                    className="text-emerald-700 hover:underline font-medium"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditStaffForm({ ...editStaffForm, permissions: [] })}
+                    className="text-slate-500 hover:underline font-medium"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              {ALL_PERMISSIONS.map((perm) => (
+                <label key={perm.key} className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editStaffForm.permissions.includes(perm.key)}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                        ? [...editStaffForm.permissions, perm.key]
+                        : editStaffForm.permissions.filter((k) => k !== perm.key);
+                      setEditStaffForm({ ...editStaffForm, permissions: next });
+                    }}
+                    className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                  />
+                  <span>{perm.label}</span>
+                  <span className="text-[10px] text-slate-400 ml-auto">{perm.group}</span>
+                </label>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setEditingStaff(null)}
+                className="erp-btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busy}
+                className="erp-btn-primary"
+              >
+                {busy ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>

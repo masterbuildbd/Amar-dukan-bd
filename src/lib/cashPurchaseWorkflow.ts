@@ -78,7 +78,7 @@ export function computeCashPurchaseEntries(
     const unitPrice =
       rawPrice !== undefined && rawPrice !== ''
         ? Math.max(0, Number(rawPrice) || 0)
-        : Math.max(0, Number(p.purchasePrice) || 0);
+        : 0;
     const unit = uomMap[p.id] || p.baseUnit || 'PCS';
     const expiryDate = (expiryMap[p.id] || defaultExpiryDate || '').trim();
     const remark = (remarkMap[p.id] || '').trim();

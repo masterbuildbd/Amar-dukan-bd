@@ -295,80 +295,107 @@ function resolveStatusForType(type: PurchaseDocumentType): PurchaseDocumentStatu
 function getStatusBadgeMeta(
   status: PurchaseDocumentStatus,
   lang: 'en' | 'bn'
-): { label: string; cls: string } {
-  const map: Record<PurchaseDocumentStatus, { en: string; bn: string; cls: string }> = {
+): { label: string; cls: string; dotCls: string; pulse?: boolean } {
+  const map: Record<
+    PurchaseDocumentStatus,
+    { en: string; bn: string; cls: string; dotCls: string; pulse?: boolean }
+  > = {
     requisition: {
       en: 'Requisition',
       bn: 'রিকুইজিশন',
       cls: 'bg-sky-50 text-sky-700 border-sky-200',
+      dotCls: 'bg-sky-500',
+      pulse: true,
     },
     approved: {
       en: 'Approved',
       bn: 'অনুমোদিত',
       cls: 'bg-teal-50 text-teal-700 border-teal-200',
+      dotCls: 'bg-teal-500',
+      pulse: true,
     },
     converted_to_po: {
       en: 'Converted to PO',
       bn: 'PO-তে রূপান্তরিত',
       cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      dotCls: 'bg-indigo-500',
     },
     ordered: {
       en: 'Ordered (Open PO)',
       bn: 'অর্ডারকৃত (PO)',
       cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      dotCls: 'bg-indigo-500',
+      pulse: true,
     },
     partially_received: {
       en: 'Partially Received',
       bn: 'আংশিক গৃহীত',
       cls: 'bg-amber-50 text-amber-800 border-amber-200',
+      dotCls: 'bg-amber-500',
+      pulse: true,
     },
     received: {
       en: 'Received',
       bn: 'গৃহীত (সম্পন্ন)',
       cls: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      dotCls: 'bg-emerald-500',
     },
     pending_putaway: {
       en: 'Pending Putaway',
       bn: 'পেন্ডিং পুটঅ্যাওয়ে',
       cls: 'bg-amber-50 text-amber-800 border-amber-200',
+      dotCls: 'bg-amber-500',
+      pulse: true,
     },
     cancelled: {
       en: 'Cancelled',
       bn: 'বাতিল',
       cls: 'bg-rose-50 text-rose-700 border-rose-200',
+      dotCls: 'bg-rose-500',
     },
     returned: {
       en: 'Returned',
       bn: 'ফেরত',
       cls: 'bg-rose-50 text-rose-700 border-rose-200',
+      dotCls: 'bg-rose-500',
     },
     returned_inward: {
       en: 'Return Inward',
       bn: 'রিটার্ন ইন',
       cls: 'bg-teal-50 text-teal-700 border-teal-200',
+      dotCls: 'bg-teal-500',
     },
     returned_outward: {
       en: 'Return Outward',
       bn: 'রিটার্ন আউট',
       cls: 'bg-rose-50 text-rose-700 border-rose-200',
+      dotCls: 'bg-rose-500',
     },
     transferred_in: {
       en: 'Transferred In',
       bn: 'ট্রান্সফার ইন',
       cls: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      dotCls: 'bg-indigo-500',
     },
     transferred_out: {
       en: 'Transferred Out',
       bn: 'ট্রান্সফার আউট',
       cls: 'bg-orange-50 text-orange-700 border-orange-200',
+      dotCls: 'bg-orange-500',
     },
   };
   const found = map[status] || {
     en: String(status).replace(/_/g, ' '),
     bn: String(status).replace(/_/g, ' '),
     cls: 'bg-slate-100 text-slate-700 border-slate-200',
+    dotCls: 'bg-slate-400',
   };
-  return { label: lang === 'bn' ? found.bn : found.en, cls: found.cls };
+  return {
+    label: lang === 'bn' ? found.bn : found.en,
+    cls: found.cls,
+    dotCls: found.dotCls,
+    pulse: found.pulse,
+  };
 }
 
 export const PurchasesAndSuppliers: React.FC<{
@@ -668,7 +695,10 @@ export const PurchasesAndSuppliers: React.FC<{
               productId: purchaseEligibleProducts[0].id,
               qty: 1,
               unit: purchaseEligibleProducts[0].baseUnit,
-              unitPrice: purchaseEligibleProducts[0].purchasePrice,
+              unitPrice:
+                chosenType === 'PR' || chosenType === 'PR_CASH'
+                  ? 0
+                  : purchaseEligibleProducts[0].purchasePrice,
             },
           ]
         : []
@@ -741,7 +771,7 @@ export const PurchasesAndSuppliers: React.FC<{
           productId: found.id,
           qty: 1,
           unit: found.baseUnit,
-          unitPrice: found.purchasePrice,
+          unitPrice: purType === 'PR' || purType === 'PR_CASH' ? 0 : found.purchasePrice,
         },
       ];
     });
@@ -1532,9 +1562,20 @@ export const PurchasesAndSuppliers: React.FC<{
                             </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
                               <span
-                                className={`inline-block px-2.5 py-0.5 text-[11px] font-medium rounded-md border ${statusClass}`}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-full border ${statusClass}`}
                               >
-                                {statusLabel}
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    bucket === 'approved'
+                                      ? 'bg-emerald-500'
+                                      : bucket === 'open'
+                                        ? 'bg-sky-500 animate-pulse'
+                                        : bucket === 'partially_ordered'
+                                          ? 'bg-amber-500 animate-pulse'
+                                          : 'bg-rose-500'
+                                  }`}
+                                />
+                                <span>{statusLabel}</span>
                               </span>
                             </td>
                             <td className="px-4 py-3 text-center whitespace-nowrap">
@@ -1751,52 +1792,119 @@ export const PurchasesAndSuppliers: React.FC<{
             )}
 
             {scopedView === 'po' ? (
-              <div className="erp-card p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 min-w-[240px] flex-1 max-w-md bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
-                  <Search className="w-4 h-4 text-slate-400 shrink-0" />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={
-                      language === 'bn'
-                        ? 'PO নম্বর, সরবরাহকারী, গুদাম খুঁজুন...'
-                        : 'Search PO ref, supplier, warehouse...'
-                    }
-                    className="w-full text-xs bg-transparent focus:outline-none"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="space-y-3">
+                {/* Active PO Lifecycle Status Overview */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                   {[
-                    { key: 'all' as const, label: `${language === 'bn' ? 'সকল PO' : 'All PO'} (${summaryStats.poCount})` },
-                    { key: 'ordered' as const, label: `${language === 'bn' ? 'অর্ডারকৃত' : 'Ordered'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'ordered').length})` },
-                    { key: 'partially_received' as const, label: `${language === 'bn' ? 'আংশিক' : 'Partial'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'partially_received').length})` },
-                    { key: 'received' as const, label: `${language === 'bn' ? 'সম্পন্ন' : 'Received'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'received').length})` },
-                    { key: 'cancelled' as const, label: `${language === 'bn' ? 'বাতিল' : 'Cancelled'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'cancelled').length})` },
-                  ].map((btn) => (
+                    {
+                      key: 'ordered' as const,
+                      label: language === 'bn' ? 'অর্ডারকৃত (Active)' : 'Ordered (Open)',
+                      count: purchases.filter((d) => d.type === 'PO' && d.status === 'ordered').length,
+                      dot: 'bg-indigo-500 animate-pulse',
+                      border: 'border-indigo-200 bg-indigo-50/50',
+                      text: 'text-indigo-700',
+                    },
+                    {
+                      key: 'partially_received' as const,
+                      label: language === 'bn' ? 'আংশিক গৃহীত' : 'Partially Received',
+                      count: purchases.filter((d) => d.type === 'PO' && d.status === 'partially_received').length,
+                      dot: 'bg-amber-500 animate-pulse',
+                      border: 'border-amber-200 bg-amber-50/50',
+                      text: 'text-amber-800',
+                    },
+                    {
+                      key: 'received' as const,
+                      label: language === 'bn' ? 'সম্পন্ন (Received)' : 'Completed',
+                      count: purchases.filter((d) => d.type === 'PO' && d.status === 'received').length,
+                      dot: 'bg-emerald-500',
+                      border: 'border-emerald-200 bg-emerald-50/50',
+                      text: 'text-emerald-700',
+                    },
+                    {
+                      key: 'cancelled' as const,
+                      label: language === 'bn' ? 'বাতিল' : 'Cancelled',
+                      count: purchases.filter((d) => d.type === 'PO' && d.status === 'cancelled').length,
+                      dot: 'bg-rose-500',
+                      border: 'border-rose-200 bg-rose-50/50',
+                      text: 'text-rose-700',
+                    },
+                    {
+                      key: 'all' as const,
+                      label: language === 'bn' ? 'মোট PO' : 'Total POs',
+                      count: summaryStats.poCount,
+                      dot: 'bg-slate-600',
+                      border: 'border-slate-200 bg-white',
+                      text: 'text-slate-900',
+                    },
+                  ].map((card) => (
                     <button
-                      key={btn.key}
+                      key={card.key}
                       type="button"
-                      onClick={() => setPoStatusFilter(btn.key)}
-                      className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-                        poStatusFilter === btn.key
-                          ? 'bg-emerald-700 text-white border-emerald-700'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      onClick={() => setPoStatusFilter(card.key)}
+                      className={`text-left rounded-xl border p-3 transition-all ${card.border} ${
+                        poStatusFilter === card.key
+                          ? 'ring-2 ring-emerald-600/30 shadow-xs'
+                          : 'hover:border-slate-300'
                       }`}
                     >
-                      {btn.label}
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${card.dot}`} />
+                        <span className="truncate">{card.label}</span>
+                      </div>
+                      <div className={`text-xl font-display font-bold font-mono-num mt-1 ${card.text}`}>
+                        {card.count}
+                      </div>
                     </button>
                   ))}
-                  {isDeveloper && (
-                    <button
-                      type="button"
-                      onClick={() => openNewDocModal('PO')}
-                      className="erp-btn-primary py-1.5"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{language === 'bn' ? 'নতুন PO' : 'New Purchase Order (PO)'}</span>
-                    </button>
-                  )}
+                </div>
+
+                <div className="erp-card p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 min-w-[240px] flex-1 max-w-md bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
+                    <Search className="w-4 h-4 text-slate-400 shrink-0" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={
+                        language === 'bn'
+                          ? 'PO নম্বর, সরবরাহকারী, গুদাম খুঁজুন...'
+                          : 'Search PO ref, supplier, warehouse...'
+                      }
+                      className="w-full text-xs bg-transparent focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { key: 'all' as const, label: `${language === 'bn' ? 'সকল PO' : 'All PO'} (${summaryStats.poCount})` },
+                      { key: 'ordered' as const, label: `${language === 'bn' ? 'অর্ডারকৃত' : 'Ordered'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'ordered').length})` },
+                      { key: 'partially_received' as const, label: `${language === 'bn' ? 'আংশিক' : 'Partial'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'partially_received').length})` },
+                      { key: 'received' as const, label: `${language === 'bn' ? 'সম্পন্ন' : 'Received'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'received').length})` },
+                      { key: 'cancelled' as const, label: `${language === 'bn' ? 'বাতিল' : 'Cancelled'} (${purchases.filter((d) => d.type === 'PO' && d.status === 'cancelled').length})` },
+                    ].map((btn) => (
+                      <button
+                        key={btn.key}
+                        type="button"
+                        onClick={() => setPoStatusFilter(btn.key)}
+                        className={`px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+                          poStatusFilter === btn.key
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {btn.label}
+                      </button>
+                    ))}
+                    {isDeveloper && (
+                      <button
+                        type="button"
+                        onClick={() => openNewDocModal('PO')}
+                        className="erp-btn-primary py-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{language === 'bn' ? 'নতুন PO' : 'New Purchase Order (PO)'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
@@ -2222,11 +2330,51 @@ export const PurchasesAndSuppliers: React.FC<{
                             </td>
 
                             <td className="erp-td">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 text-[11px] font-semibold rounded border ${statusMeta.cls}`}
-                              >
-                                {statusMeta.label}
-                              </span>
+                              <div className="space-y-1.5 min-w-[138px]">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-full border whitespace-nowrap ${statusMeta.cls}`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotCls} ${
+                                      statusMeta.pulse ? 'animate-pulse' : ''
+                                    }`}
+                                  />
+                                  <span>{statusMeta.label}</span>
+                                </span>
+                                {(isPo || isPrn) && totalOrderedQty > 0 && p.status !== 'cancelled' && (
+                                  <div className="space-y-0.5">
+                                    <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                      <div
+                                        className={`h-full rounded-full transition-all ${
+                                          totalRcvdQty >= totalOrderedQty
+                                            ? 'bg-emerald-500'
+                                            : totalRcvdQty > 0
+                                              ? 'bg-amber-500'
+                                              : 'bg-indigo-400'
+                                        }`}
+                                        style={{
+                                          width: `${Math.min(
+                                            100,
+                                            Math.round((totalRcvdQty / totalOrderedQty) * 100)
+                                          )}%`,
+                                        }}
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-500">
+                                      <span>
+                                        {totalRcvdQty}/{totalOrderedQty} rcvd
+                                      </span>
+                                      <span>
+                                        {Math.min(
+                                          100,
+                                          Math.round((totalRcvdQty / totalOrderedQty) * 100)
+                                        )}
+                                        %
+                                      </span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
                             </td>
 
                             <td className="erp-td text-right">
@@ -2714,7 +2862,10 @@ export const PurchasesAndSuppliers: React.FC<{
                           productId: purchaseEligibleProducts[0].id,
                           qty: 1,
                           unit: purchaseEligibleProducts[0].baseUnit,
-                          unitPrice: purchaseEligibleProducts[0].purchasePrice,
+                          unitPrice:
+                            purType === 'PR' || purType === 'PR_CASH'
+                              ? 0
+                              : purchaseEligibleProducts[0].purchasePrice,
                         },
                       ])
                     }
@@ -2731,6 +2882,7 @@ export const PurchasesAndSuppliers: React.FC<{
                   ? Object.keys(prod.unitConversions || { [prod.baseUnit]: 1 })
                   : ['PCS'];
                 const lineSum = row.qty * row.unitPrice;
+                const isManualPrPrice = !convertingPrnSource && (purType === 'PR' || purType === 'PR_CASH');
                 return (
                   <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                     <select
@@ -2744,7 +2896,7 @@ export const PurchasesAndSuppliers: React.FC<{
                                   ...r,
                                   productId: e.target.value,
                                   unit: np?.baseUnit || 'PCS',
-                                  unitPrice: np?.purchasePrice || 0,
+                                  unitPrice: isManualPrPrice ? 0 : np?.purchasePrice || 0,
                                 }
                               : r
                           )
@@ -2783,7 +2935,9 @@ export const PurchasesAndSuppliers: React.FC<{
                               ? {
                                   ...r,
                                   unit: newU,
-                                  unitPrice: Number(((prod?.purchasePrice || 0) * factor).toFixed(2)),
+                                  unitPrice: isManualPrPrice
+                                    ? r.unitPrice
+                                    : Number(((prod?.purchasePrice || 0) * factor).toFixed(2)),
                                 }
                               : r
                           )
@@ -2801,11 +2955,12 @@ export const PurchasesAndSuppliers: React.FC<{
                       type="number"
                       step="any"
                       min={0}
-                      value={row.unitPrice}
+                      placeholder="0"
+                      value={isManualPrPrice && row.unitPrice === 0 ? '' : row.unitPrice}
                       onChange={(e) =>
                         setItems(
                           items.map((r, i) =>
-                            i === idx ? { ...r, unitPrice: Number(e.target.value) } : r
+                            i === idx ? { ...r, unitPrice: Number(e.target.value) || 0 } : r
                           )
                         )
                       }

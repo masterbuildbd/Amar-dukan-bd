@@ -211,16 +211,8 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
 
   const estimatedTotal = useMemo(
     () =>
-      cashEntries.reduce((sum, entry) => {
-        if (isCashMode) {
-          return sum + entry.qty * entry.price;
-        }
-        const unitCost = entry.product.purchasePrice || 0;
-        const conv = getEffectiveUnitConversions(entry.product);
-        const factor = conv[entry.unit] || 1;
-        return sum + entry.qty * factor * unitCost;
-      }, 0),
-    [cashEntries, isCashMode]
+      cashEntries.reduce((sum, entry) => sum + entry.qty * entry.price, 0),
+    [cashEntries]
   );
 
   const vatAmount = 0;
@@ -373,8 +365,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
             const p = entry.product;
             const conv = getEffectiveUnitConversions(p);
             const baseQty = convertToBaseQty(entry.qty, entry.unit, p.baseUnit, conv);
-            const factor = conv[entry.unit] || 1;
-            const unitPrice = Number(((p.purchasePrice || 0) * factor).toFixed(2));
+            const unitPrice = Number((entry.price || 0).toFixed(2));
             return {
               productId: p.id,
               productName: p.nameEn,
@@ -825,7 +816,9 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
         {/* Heading Row */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-[22px] sm:text-[24px] font-medium text-[#2c3035] tracking-tight leading-tight">
-            Purchase Requisition - New : <span dir="rtl">مشتريات نقدية</span> Cash purchases
+            {language === 'bn'
+              ? 'Purchase Requisition - New : নগদ ক্রয় (Cash Purchases)'
+              : 'Purchase Requisition - New : Cash Purchases'}
           </h1>
           <button
             type="button"
@@ -1086,10 +1079,7 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
                     const convUnits = Object.keys(getEffectiveUnitConversions(p));
                     const chosenUom = uomMap[p.id] || p.baseUnit || convUnits[0] || 'PCS';
                     const hasQty = Number(qtyMap[p.id] || 0) > 0;
-                    const priceValue =
-                      priceMap[p.id] !== undefined
-                        ? priceMap[p.id]
-                        : String(p.purchasePrice ?? 0);
+                    const priceValue = priceMap[p.id] ?? '';
                     const expiryValue = expiryMap[p.id] ?? p.expiryDate ?? today;
 
                     return (
@@ -1162,11 +1152,12 @@ export const PurchaseRequisitionNewPage: React.FC<PurchaseRequisitionNewPageProp
                             min={0}
                             step="any"
                             value={priceValue}
+                            placeholder="0"
                             aria-label={`Price for ${p.nameEn}`}
                             onChange={(e) =>
                               setPriceMap((prev) => ({ ...prev, [p.id]: e.target.value }))
                             }
-                            className="w-[62px] h-[28px] px-1.5 text-[12px] font-mono-num bg-[#FFFF00] border border-[#9E9B00] rounded-[1px] text-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-700"
+                            className="w-[62px] h-[28px] px-1.5 text-[12px] font-mono-num bg-[#FFFF00] border border-[#9E9B00] rounded-[1px] text-slate-900 placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-slate-700"
                           />
                         </td>
                         <td className="px-3 py-2">

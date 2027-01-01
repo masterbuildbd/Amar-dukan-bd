@@ -102,3 +102,20 @@ test('shouldCashPurchaseAffectStock returns true only for received PR_CASH docum
   assert.equal(shouldCashPurchaseAffectStock('PR_CASH', 'requisition'), false);
   assert.equal(shouldCashPurchaseAffectStock('PR', 'received'), false);
 });
+
+test('computeCashPurchaseEntries leaves unit price at 0 when price is not manually entered', () => {
+  const entries = computeCashPurchaseEntries(
+    [sampleProduct],
+    { prod_1: '5' },
+    {},
+    { prod_1: 'Cartoon' },
+    {},
+    {},
+    '2026-12-24'
+  );
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].price, 0);
+  const items = buildReceivedCashPurchaseItems(entries);
+  assert.equal(items[0].unitPrice, 0);
+  assert.equal(items[0].total, 0);
+});
