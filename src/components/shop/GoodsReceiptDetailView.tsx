@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, PackageCheck, Printer, Star, X } from 'lucide-react';
-import { formatDDMMYYYY } from '../../lib/erpViews';
+import { formatDDMMYYYY, getPackingSizeLabel } from '../../lib/erpViews';
 import { exportRowsToExcel } from '../../lib/exportUtils';
 import {
   deriveGrItemReceiptId,
@@ -15,6 +15,7 @@ import { triggerPrint } from '../../lib/printUtils';
 import { AppLanguage, Product, Purchase, Shop, Supplier } from '../../types';
 import { PrintPortal } from '../PrintPortal';
 import { CustomDocumentInvoice } from './CustomDocumentInvoice';
+import { StandardPrintSheet } from './StandardPrintSheet';
 
 interface GoodsReceiptDetailViewProps {
   doc: Purchase;
@@ -64,7 +65,7 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
   onReceiveNow,
   onClose,
 }) => {
-  const [viewMode, setViewMode] = useState<'detail' | 'invoice'>('detail');
+  const [viewMode, setViewMode] = useState<'sheet' | 'detail' | 'invoice'>('sheet');
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -162,20 +163,125 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
         <div className="fixed top-3 left-3 z-[60] no-print">
           <button
             type="button"
-            onClick={() => setViewMode('detail')}
+            onClick={() => setViewMode('sheet')}
             className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-semibold text-slate-800 shadow-md hover:bg-slate-50"
           >
-            ← GRN Detail View
+            ← GR Print Sheet
           </button>
         </div>
         <CustomDocumentInvoice
           doc={doc}
           shop={shop}
           supplier={supplier}
+          products={products}
           initialLang={initialLang}
           onClose={onClose}
         />
       </>
+    );
+  }
+
+  if (viewMode === 'sheet') {
+    const grSheetRows = (doc.items || []).map((item, idx) => {
+      const prod = products.find((p) => p.id === item.productId);
+      const itemNo =
+        item.productNumber || prod?.productNumber || item.productCode || prod?.code || '—';
+      const itemName = item.productName || prod?.nameEn || 'Item';
+      const itemNameOtherLang = prod?.nameBn || '';
+      const packingSize = prod ? getPackingSizeLabel(prod) : `${item.unit || 'unit'}`;
+      const uom = formatGrnUomLabel(item.unit || prod?.baseUnit);
+      const qtyOrd = item.orderedQty ?? item.qty ?? 0;
+      const qtyRcvd =
+        doc.type === 'GRN' ? (item.receivedQty ?? item.qty ?? 0) : (item.receivedQty ?? 0);
+      const qcLabel = getGrnQcStatusLabel(item);
+      return {
+        idx: idx + 1,
+        itemNo,
+        itemName,
+        itemNameOtherLang,
+        packingSize,
+        uom,
+        qtyPrimary: qtyOrd,
+        qtySecondary: qtyRcvd,
+        remark: qcLabel === 'Quarantine' ? qcLabel : '',
+      };
+    });
+
+    return (
+      <PrintPortal>
+        <div
+          data-print-overlay="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto print:static print:overflow-visible print:p-0 print:bg-white print:block"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="grn-sheet-title"
+          onClick={onClose}
+        >
+          <StandardPrintSheet
+            titleId="grn-sheet-title"
+            title="Goods Receipt Note"
+            docNoLabel="GR No"
+            docNo={grDetailNo}
+            date={formatDDMMYYYY(receiptDate)}
+            departmentName={departmentName}
+            locationName={locationName}
+            status={statusLabel}
+            subtitleMeta={
+              displayPoNo || doc.supplierName
+                ? [
+                    displayPoNo ? `PO No: ${displayPoNo}` : '',
+                    doc.supplierName ? `Supplier: ${doc.supplierName}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')
+                : undefined
+            }
+            qtyPrimaryLabel="Qty Ordered"
+            qtySecondaryLabel="Qty Received"
+            rows={grSheetRows}
+            emptyMessage="No items recorded for this goods receipt."
+            exportFileName={`GRN-${grDetailNo}`}
+            onClose={onClose}
+            toolbarLeft={
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('sheet')}
+                    className="px-2.5 py-1 rounded-md font-semibold bg-slate-900 text-white"
+                  >
+                    Print Sheet
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('detail')}
+                    className="px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900"
+                  >
+                    QC Detail
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('invoice')}
+                    className="px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900"
+                  >
+                    Formal Invoice
+                  </button>
+                </div>
+                {canReceive && isOpen && doc.type !== 'GRN' && onReceiveNow && (
+                  <button
+                    type="button"
+                    onClick={() => onReceiveNow(doc)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors"
+                  >
+                    <PackageCheck className="w-3.5 h-3.5" />
+                    <span>Receive Goods (GRN)</span>
+                  </button>
+                )}
+              </div>
+            }
+          />
+        </div>
+      </PrintPortal>
     );
   }
 
@@ -200,10 +306,17 @@ export const GoodsReceiptDetailView: React.FC<GoodsReceiptDetailViewProps> = ({
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
               <button
                 type="button"
+                onClick={() => setViewMode('sheet')}
+                className="px-2.5 py-1 rounded-md font-medium text-slate-600 hover:text-slate-900"
+              >
+                Print Sheet
+              </button>
+              <button
+                type="button"
                 onClick={() => setViewMode('detail')}
                 className="px-2.5 py-1 rounded-md font-semibold bg-slate-900 text-white"
               >
-                Detail View
+                QC Detail
               </button>
               <button
                 type="button"

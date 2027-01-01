@@ -28,7 +28,9 @@ import {
   upsertShopSubdoc,
 } from '../../lib/firestoreService';
 import { formatBDDate, formatBDT, lookupLocalBengaliDictionary, todayISO } from '../../lib/i18n';
+import { classifyProductExpiry, getExpiryLabel } from '../../lib/inventoryAlerts';
 import { normalizeProductKey } from '../../lib/inventoryCatalog';
+import { maskLocationForNonTransferViews } from '../../lib/tenantSecurity';
 import {
   adjustLocationStockMap,
   deductStockAcrossLocations,
@@ -1280,14 +1282,31 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
                         </td>
                         <td className="erp-td">
                           <div
-                            className={`font-mono-num ${
-                              p.currentStock <= p.minStock ? 'text-rose-700 font-semibold' : 'text-slate-800'
+                            className={`font-mono-num flex items-center gap-1.5 ${
+                              p.currentStock <= 0
+                                ? 'text-rose-700 font-bold'
+                                : p.currentStock <= p.minStock
+                                  ? 'text-amber-700 font-semibold'
+                                  : 'text-slate-800'
                             }`}
                           >
-                            {formatStockSummary(p.currentStock, p.baseUnit, p.unitConversions)}
+                            <span>
+                              {formatStockSummary(p.currentStock, p.baseUnit, p.unitConversions)}
+                            </span>
+                            {p.currentStock <= 0 && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-rose-100 text-rose-700">
+                                {language === 'bn' ? 'স্টক শেষ' : 'OUT'}
+                              </span>
+                            )}
+                            {p.currentStock > 0 && p.currentStock <= p.minStock && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded bg-amber-100 text-amber-800">
+                                {language === 'bn' ? 'শর্ট' : 'LOW'}
+                              </span>
+                            )}
                           </div>
                           {(() => {
-                            const breakdown = formatLocationStockBreakdown(p, shop.warehouses?.[0] || 'Main Store');
+                            const ownLocs = shop.warehouses?.length ? shop.warehouses : ['Main Store'];
+                            const breakdown = formatLocationStockBreakdown(p, ownLocs[0]);
                             if (breakdown.length <= 1) return null;
                             return (
                               <div className="flex flex-wrap gap-1 mt-1">
@@ -1296,17 +1315,38 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
                                     key={entry.location}
                                     className="text-[10px] font-mono-num px-1.5 py-0.5 rounded bg-slate-100 text-slate-600"
                                   >
-                                    {entry.location}: {entry.qty}
+                                    {maskLocationForNonTransferViews(entry.location, ownLocs)}: {entry.qty}
                                   </span>
                                 ))}
                               </div>
                             );
                           })()}
-                          {p.expiryDate && (
-                            <div className="text-[11px] text-slate-400">
-                              Exp: {formatBDDate(p.expiryDate, language)}
-                            </div>
-                          )}
+                          {p.expiryDate &&
+                            (() => {
+                              const exp = classifyProductExpiry(p.expiryDate, todayISO());
+                              return (
+                                <div
+                                  className={`text-[11px] font-medium mt-0.5 ${
+                                    exp.level === 'expired'
+                                      ? 'text-rose-700 font-bold'
+                                      : exp.level === 'critical'
+                                        ? 'text-rose-600 font-semibold'
+                                        : exp.level === 'expiring_soon'
+                                          ? 'text-amber-700'
+                                          : 'text-slate-400'
+                                  }`}
+                                >
+                                  Exp: {formatBDDate(p.expiryDate, language)}
+                                  {exp.daysLeft !== null &&
+                                    exp.level !== 'ok' &&
+                                    exp.level !== 'none' && (
+                                      <span className="ml-1">
+                                        ({getExpiryLabel(exp.daysLeft, language)})
+                                      </span>
+                                    )}
+                                </div>
+                              );
+                            })()}
                         </td>
                         <td className="erp-td">
                           <div className="flex justify-end gap-1.5">
@@ -1562,7 +1602,7 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
                               </button>
                             ) : (
                               <span className="inline-flex items-center px-2 py-1 rounded bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-600 whitespace-nowrap">
-                                {language === 'bn' ? 'ডেভেলপার অ্যাকশন বাকি' : 'Developer Only'}
+                                {language === 'bn' ? 'Putaway অপেক্ষমাণ' : 'Pending Putaway'}
                               </span>
                             )}
                           </div>
@@ -2358,6 +2398,7 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
           doc={previewPutawayDoc}
           shop={shop}
           supplier={suppliers.find((s) => s.id === previewPutawayDoc.supplierId)}
+          products={products}
           initialLang={language}
           onClose={() => setPreviewPutawayDoc(null)}
         />

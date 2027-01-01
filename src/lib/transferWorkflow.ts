@@ -250,21 +250,27 @@ export function buildInboundGridRows(
 
 export interface InboundReceiveBatch {
   transferId: string;
-  entries: Array<{ productId: string; receivedQty: number }>;
+  entries: Array<{ productId: string; receivedQty: number; expiryDate?: string }>;
 }
 
 export function groupAcceptedInboundByTransfer(
   allPendingRows: InboundGridRow[],
-  acceptedMap: Record<string, boolean>
+  acceptedMap: Record<string, boolean>,
+  expiryDateMap: Record<string, string> = {}
 ): InboundReceiveBatch[] {
-  const byTransfer = new Map<string, Array<{ productId: string; receivedQty: number }>>();
+  const byTransfer = new Map<
+    string,
+    Array<{ productId: string; receivedQty: number; expiryDate?: string }>
+  >();
 
   for (const row of allPendingRows) {
     if (!acceptedMap[row.key]) continue;
     const list = byTransfer.get(row.transferId) || [];
+    const exp = (expiryDateMap[row.key] || row.item.expiryDate || '').trim();
     list.push({
       productId: row.item.productId,
       receivedQty: Number((row.item.sentQty || 0).toFixed(4)),
+      ...(exp ? { expiryDate: exp } : {}),
     });
     byTransfer.set(row.transferId, list);
   }

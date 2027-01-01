@@ -59,6 +59,11 @@ import {
 } from '../lib/firestoreService';
 import { formatBDDate, formatBDT, todayISO } from '../lib/i18n';
 import {
+  DEFAULT_COUNTRY_TAX,
+  getCountryTaxConfig,
+  SUPPORTED_COUNTRIES,
+} from '../lib/countryTax';
+import {
   ALL_SHOP_CATALOG_KEYS,
   buildTemplateCatalogProducts,
   getCatalogItemCount,
@@ -171,6 +176,8 @@ export const DeveloperDashboard: React.FC = () => {
     subscriptionAmount: 1500,
     shopModel: 'Full ERP' as ShopModelType,
     businessType: 'mudi_dokan' as ShopCatalogKey,
+    countryCode: DEFAULT_COUNTRY_TAX.code,
+    taxRate: DEFAULT_COUNTRY_TAX.taxRate,
   });
   const [businessTypeManual, setBusinessTypeManual] = useState(false);
   const [replaceCatalogOnTypeChange, setReplaceCatalogOnTypeChange] = useState(true);
@@ -326,6 +333,8 @@ export const DeveloperDashboard: React.FC = () => {
       subscriptionAmount: 1500,
       shopModel: 'Full ERP',
       businessType: 'mudi_dokan',
+      countryCode: DEFAULT_COUNTRY_TAX.code,
+      taxRate: DEFAULT_COUNTRY_TAX.taxRate,
     });
     setShowShopModal(true);
   };
@@ -351,6 +360,11 @@ export const DeveloperDashboard: React.FC = () => {
       subscriptionAmount: 1500,
       shopModel: shop.shopModel || 'Full ERP',
       businessType: inferShopCatalogKey(shop),
+      countryCode: getCountryTaxConfig(shop.countryCode || shop.countryName).code,
+      taxRate:
+        typeof shop.taxRate === 'number'
+          ? shop.taxRate
+          : getCountryTaxConfig(shop.countryCode || shop.countryName).taxRate,
     });
     setShowShopModal(true);
   };
@@ -391,6 +405,7 @@ export const DeveloperDashboard: React.FC = () => {
         if (shopForm.mobile.trim() !== editingShop.mobile) changes.push(`Mobile: ${editingShop.mobile} -> ${shopForm.mobile.trim()}`);
         if (shopForm.address.trim() !== editingShop.address) changes.push(`Address: ${editingShop.address} -> ${shopForm.address.trim()}`);
         const prevBusinessType = inferShopCatalogKey(editingShop);
+        const countryCfg = getCountryTaxConfig(shopForm.countryCode);
         await updateShopFields(editingShop.id, {
           name: shopForm.name.trim(),
           ownerName: shopForm.ownerName.trim() || 'Shop Manager',
@@ -403,6 +418,12 @@ export const DeveloperDashboard: React.FC = () => {
           subscriptionStart: shopForm.subscriptionStart,
           subscriptionEnd: shopForm.subscriptionEnd,
           businessType: shopForm.businessType,
+          countryCode: countryCfg.code,
+          countryName: countryCfg.name,
+          currency: countryCfg.currencyCode,
+          currencySymbol: countryCfg.currencySymbol,
+          taxLabel: countryCfg.taxLabel,
+          taxRate: Math.max(0, Number(shopForm.taxRate) || 0),
         });
         if (shopForm.businessType !== prevBusinessType) {
           const snap = await loadFullShopSnapshot(editingShop.id);
@@ -448,6 +469,7 @@ export const DeveloperDashboard: React.FC = () => {
         const selectedModel = shopForm.shopModel === 'Custom' ? 'Full ERP' : shopForm.shopModel;
         const modelModules = SHOP_MODEL_PRESETS[selectedModel].modules;
         const catalogMeta = getCatalogTemplateMeta(shopForm.businessType);
+        const countryCfg = getCountryTaxConfig(shopForm.countryCode);
         const created = await createShopAccount({
           name: cleanName,
           shopCode: shopForm.shopCode,
@@ -468,6 +490,12 @@ export const DeveloperDashboard: React.FC = () => {
           businessType: shopForm.businessType,
           enabledModules: modelModules,
           productPermissions: { ...DEFAULT_PRODUCT_PERMISSIONS },
+          countryCode: countryCfg.code,
+          countryName: countryCfg.name,
+          currency: countryCfg.currencyCode,
+          currencySymbol: countryCfg.currencySymbol,
+          taxLabel: countryCfg.taxLabel,
+          taxRate: Math.max(0, Number(shopForm.taxRate) || 0),
         });
         await auditManagerAction(
           created,
@@ -2632,10 +2660,60 @@ export const DeveloperDashboard: React.FC = () => {
                     type="text"
                     value={shopForm.address}
                     onChange={(e) => setShopForm({ ...shopForm, address: e.target.value })}
-                    placeholder="Market / Road / Thana / District"
+                    placeholder="Market / Road / City"
                     className="erp-input"
                     required
                   />
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Country (Currency & VAT/Tax) <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      value={shopForm.countryCode}
+                      onChange={(e) => {
+                        const cfg = getCountryTaxConfig(e.target.value);
+                        setShopForm({
+                          ...shopForm,
+                          countryCode: cfg.code,
+                          taxRate: cfg.taxRate,
+                        });
+                      }}
+                      className="erp-select"
+                    >
+                      {SUPPORTED_COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name} ({c.currencyCode} · {c.taxLabel} {c.taxRate}%)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {getCountryTaxConfig(shopForm.countryCode).taxLabel} Rate (%)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={100}
+                      value={shopForm.taxRate}
+                      onChange={(e) =>
+                        setShopForm({ ...shopForm, taxRate: Math.max(0, Number(e.target.value) || 0) })
+                      }
+                      className="erp-input font-mono-num"
+                    />
+                  </div>
+                </div>
+                <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900">
+                  Invoice auto-config:{' '}
+                  <strong>{getCountryTaxConfig(shopForm.countryCode).name}</strong> · Currency{' '}
+                  <strong>{getCountryTaxConfig(shopForm.countryCode).currencyCode}</strong> (
+                  {getCountryTaxConfig(shopForm.countryCode).currencySymbol}) ·{' '}
+                  <strong>
+                    {getCountryTaxConfig(shopForm.countryCode).taxLabel} {shopForm.taxRate}%
+                  </strong>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -2756,6 +2834,45 @@ export const DeveloperDashboard: React.FC = () => {
                     onChange={(e) => setShopForm({ ...shopForm, address: e.target.value })}
                     className="erp-input"
                     required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Country (Currency & VAT/Tax)
+                  </label>
+                  <select
+                    value={shopForm.countryCode}
+                    onChange={(e) => {
+                      const cfg = getCountryTaxConfig(e.target.value);
+                      setShopForm({
+                        ...shopForm,
+                        countryCode: cfg.code,
+                        taxRate: cfg.taxRate,
+                      });
+                    }}
+                    className="erp-select"
+                  >
+                    {SUPPORTED_COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.name} ({c.currencyCode} · {c.taxLabel} {c.taxRate}%)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {getCountryTaxConfig(shopForm.countryCode).taxLabel} Rate (%)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min={0}
+                    max={100}
+                    value={shopForm.taxRate}
+                    onChange={(e) =>
+                      setShopForm({ ...shopForm, taxRate: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="erp-input font-mono-num"
                   />
                 </div>
                 <div className="sm:col-span-2">

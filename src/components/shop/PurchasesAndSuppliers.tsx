@@ -438,6 +438,36 @@ export const PurchasesAndSuppliers: React.FC<{
 
   // Custom Invoice Preview Modal
   const [previewDoc, setPreviewDoc] = useState<Purchase | null>(null);
+  // Read-only Order Status & Receiving Tracking Modal
+  const [trackDoc, setTrackDoc] = useState<Purchase | null>(null);
+
+  const handleExportSingleDoc = (doc: Purchase) => {
+    const fileLabel = (doc.referenceNo || doc.id).replace(/[^a-zA-Z0-9_-]+/g, '-');
+    exportRowsToExcel(
+      (doc.items || []).map((item, idx) => {
+        const prod = products.find((x) => x.id === item.productId);
+        const ordered = item.orderedQty ?? item.qty ?? 0;
+        const received = item.receivedQty ?? 0;
+        return {
+          '#': idx + 1,
+          'Doc No': doc.referenceNo || doc.id,
+          Type: doc.type,
+          Date: doc.date,
+          Status: doc.status,
+          'Item No': item.productNumber || prod?.productNumber || item.productCode || prod?.code || '',
+          'Item Name': item.productName || prod?.nameEn || '',
+          Unit: item.unit || prod?.baseUnit || '',
+          Ordered: ordered,
+          Received: received,
+          Pending: Math.max(0, Number((ordered - received).toFixed(4))),
+          'Unit Price': item.unitPrice || 0,
+          Total: item.total || 0,
+        };
+      }),
+      doc.type.slice(0, 31),
+      `${doc.type}-${fileLabel}`
+    );
+  };
 
   // New Document / Convert PRN->PO Modal
   const [showPurchaseModal, setShowPurchaseModal] = useState(false);
@@ -482,6 +512,7 @@ export const PurchasesAndSuppliers: React.FC<{
 
   useBackLayer(prnNewMode !== null, () => setPrnNewMode(null));
   useBackLayer(Boolean(previewDoc), () => setPreviewDoc(null));
+  useBackLayer(Boolean(trackDoc), () => setTrackDoc(null));
   useBackLayer(showPurchaseModal, () => {
     setShowPurchaseModal(false);
     setConvertingPrnSource(null);
@@ -666,8 +697,8 @@ export const PurchasesAndSuppliers: React.FC<{
     if (!canManageProcurementDocType(chosenType, isDeveloper)) {
       setErrorNotice(
         language === 'bn'
-          ? 'PO এবং GRN কার্যক্রম শুধুমাত্র Developer পরিচালনা করতে পারবেন।'
-          : 'PO and GRN actions can only be created or executed by the Developer.'
+          ? 'PO এবং GRN কার্যক্রম কেন্দ্রীয়ভাবে পরিচালিত হয়।'
+          : 'PO and GRN actions are managed centrally.'
       );
       return;
     }
@@ -713,7 +744,7 @@ export const PurchasesAndSuppliers: React.FC<{
 
   const openConvertPrnToPoModal = (prn: Purchase) => {
     if (!isDeveloper) {
-      setErrorNotice('Only the Developer can convert an approved PRN into a Purchase Order (PO).');
+      setErrorNotice('Converting an approved PRN into a Purchase Order (PO) is managed centrally.');
       return;
     }
     setConvertingPrnSource(prn);
@@ -783,7 +814,7 @@ export const PurchasesAndSuppliers: React.FC<{
     if (items.length === 0) return;
     const effectiveType = convertingPrnSource ? 'PO' : purType;
     if (!canManageProcurementDocType(effectiveType, isDeveloper)) {
-      setErrorNotice('PO, GRN, and Putaway actions are managed exclusively by the Developer.');
+      setErrorNotice('PO, GRN, and Putaway actions are managed centrally.');
       return;
     }
     const effectiveDef = getWorkflowDef(effectiveType);
@@ -923,8 +954,8 @@ export const PurchasesAndSuppliers: React.FC<{
           ? `Converted PRN ${convertingPrnSource.referenceNo} into Purchase Order (${refNo}).`
           : effectiveType === 'PR' || effectiveType === 'PR_CASH'
             ? language === 'bn'
-              ? `Purchase Request (${refNo}) ডেভেলপারের কাছে অনুমোদনের জন্য পাঠানো হয়েছে। অনুমোদনের পর এটি GRN-এ চলে আসবে।`
-              : `Purchase Request (${refNo}) sent to Developer for approval. Once approved, it will appear in GRN.`
+              ? `Purchase Request (${refNo}) অনুমোদনের জন্য পাঠানো হয়েছে। অনুমোদনের পর এটি GRN-এ চলে আসবে।`
+              : `Purchase Request (${refNo}) submitted for approval. Once approved, it will appear in GRN.`
             : `${getWorkflowLabel(effectiveType, language)} (${refNo}) saved successfully.`
       );
       if (openInvoiceAfterSave) {
@@ -937,7 +968,7 @@ export const PurchasesAndSuppliers: React.FC<{
 
   const openGrModal = (sourceDoc: Purchase, targetMode: 'GRN' | 'PENDING_PUTAWAY' = 'GRN') => {
     if (!isDeveloper) {
-      setErrorNotice('PO Putaway and Receive GR actions are managed exclusively by the Developer.');
+      setErrorNotice('PO Putaway and Receive GR actions are managed centrally.');
       return;
     }
     const lines: GrLineForm[] = sourceDoc.items.map((item) => {
@@ -1117,7 +1148,7 @@ export const PurchasesAndSuppliers: React.FC<{
     const perms = getDocumentActionPermissions(cancelTargetDoc, isDeveloper, language);
     if (!perms.canCancelDoc) {
       setCancelTargetDoc(null);
-      setErrorNotice('Only the Developer can cancel PRNs, Purchase Orders, or approved documents.');
+      setErrorNotice('Cancelling PRNs, Purchase Orders, or approved documents is managed centrally.');
       return;
     }
     setBusy(true);
@@ -1143,7 +1174,7 @@ export const PurchasesAndSuppliers: React.FC<{
 
   const handleCompletePutaway = async (docItem: Purchase) => {
     if (!isDeveloper) {
-      setErrorNotice('Only the Developer can complete Putaway actions.');
+      setErrorNotice('Completing Putaway actions is managed centrally.');
       return;
     }
     setBusy(true);
@@ -1782,8 +1813,8 @@ export const PurchasesAndSuppliers: React.FC<{
               <div className="p-3 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
                 <span>
                   {language === 'bn'
-                    ? 'শপ ওনার ভিউ: এখানে শুধুমাত্র PO ও অ্যাকশনের Status দেখা যাবে। নতুন PO তৈরি, Putaway, Receive GR এবং Cancel করার সব অ্যাকশন কেবল Developer পরিচালনা করবেন।'
-                    : 'Read-Only PO & Action Status View: Shop Owners can track PO status and action progress here. Creating POs, Putaway, Receive GR, and Cancel actions are managed exclusively by the Developer.'}
+                    ? 'PO ও স্ট্যাটাস ভিউ: এখানে অর্ডারের অবস্থা ও রিসিভিং অগ্রগতি দেখুন। নতুন PO তৈরি, Putaway, Receive GR এবং Cancel কার্যক্রম কেন্দ্রীয়ভাবে পরিচালিত হয়।'
+                    : 'PO & Action Status View: Track order status and receiving progress here. Creating POs, Putaway, Receive GR, and Cancel actions are managed centrally.'}
                 </span>
                 <span className="px-2 py-0.5 text-[11px] font-semibold rounded bg-white border border-slate-200 text-slate-700 whitespace-nowrap">
                   {language === 'bn' ? 'কেবল স্ট্যাটাস ভিউ' : 'Status View Only'}
@@ -2183,8 +2214,8 @@ export const PurchasesAndSuppliers: React.FC<{
                               return (
                                 <div className="text-xs text-slate-500">
                                   {language === 'bn'
-                                    ? 'PO ও GRN অ্যাকশন শুধুমাত্র ডেভেলপার পরিচালনা করবেন।'
-                                    : 'PO and GRN actions are managed exclusively by the Developer.'}
+                                    ? 'PO ও GRN অ্যাকশন কেন্দ্রীয়ভাবে পরিচালিত হয়।'
+                                    : 'PO and GRN actions are managed centrally.'}
                                 </div>
                               );
                             }
@@ -2386,12 +2417,32 @@ export const PurchasesAndSuppliers: React.FC<{
                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                         : p.status === 'cancelled'
                                           ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                                          : 'bg-sky-50 text-sky-700 border-sky-200'
                                     }`}
                                   >
                                     {readOnlyStatusNote}
                                   </span>
                                 )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => setTrackDoc(p)}
+                                  title={language === 'bn' ? 'অবস্থা ও আইটেম ট্র্যাক করুন' : 'Track status & items'}
+                                  className="px-2 py-1 text-[11px] font-medium border border-slate-200 bg-white text-slate-700 rounded-md hover:bg-slate-50 inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>{language === 'bn' ? 'ট্র্যাক' : 'Track'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleExportSingleDoc(p)}
+                                  title={language === 'bn' ? 'Excel ডাউনলোড' : 'Download Excel'}
+                                  className="px-2 py-1 text-[11px] font-medium border border-emerald-200 bg-emerald-50/60 text-emerald-800 rounded-md hover:bg-emerald-100 inline-flex items-center gap-1 whitespace-nowrap"
+                                >
+                                  <Download className="w-3 h-3" />
+                                  <span>Excel</span>
+                                </button>
 
                                 <button
                                   type="button"
@@ -2416,7 +2467,7 @@ export const PurchasesAndSuppliers: React.FC<{
 
                                 {isPrn && p.status === 'requisition' && (
                                   <span className="px-2 py-1 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 rounded-md whitespace-nowrap">
-                                    {language === 'bn' ? 'ডেভেলপার অনুমোদনের অপেক্ষায়' : 'Waiting Dev Approval'}
+                                    {language === 'bn' ? 'অনুমোদনের অপেক্ষায়' : 'Pending Approval'}
                                   </span>
                                 )}
 
@@ -3606,6 +3657,148 @@ export const PurchasesAndSuppliers: React.FC<{
         </div>
       )}
 
+      {/* ORDER STATUS & RECEIVING TRACKER MODAL */}
+      {trackDoc && (() => {
+        const orderedTotal = (trackDoc.items || []).reduce(
+          (sum, i) => sum + (i.orderedQty ?? i.qty ?? 0),
+          0
+        );
+        const receivedTotal = (trackDoc.items || []).reduce(
+          (sum, i) => sum + (i.receivedQty ?? 0),
+          0
+        );
+        const pct =
+          orderedTotal > 0 ? Math.min(100, Math.round((receivedTotal / orderedTotal) * 100)) : 0;
+        const trackMeta = getDocumentActionPermissions(trackDoc, isDeveloper, language);
+        return (
+          <div className="erp-modal-overlay" onClick={() => setTrackDoc(null)}>
+            <div
+              className="erp-modal-panel max-w-2xl space-y-4 my-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {trackDoc.referenceNo || trackDoc.id}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {trackDoc.type} · {formatBDDate(trackDoc.date, language)} ·{' '}
+                    {trackDoc.supplierName || 'Internal'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTrackDoc(null)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                  aria-label="Close tracker"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-slate-800">
+                    {language === 'bn' ? 'রিসিভিং অগ্রগতি' : 'Receiving Progress'}{' '}
+                    {trackMeta.readOnlyStatusNote ? `· ${trackMeta.readOnlyStatusNote}` : ''}
+                  </span>
+                  <span className="font-mono-num font-semibold text-slate-700">
+                    {receivedTotal}/{orderedTotal} ({pct}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      pct >= 100
+                        ? 'bg-emerald-600'
+                        : pct > 0
+                          ? 'bg-amber-500'
+                          : 'bg-indigo-500'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[300px] overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="erp-thead sticky top-0">
+                    <tr>
+                      <th className="erp-th">#</th>
+                      <th className="erp-th">{language === 'bn' ? 'পণ্য' : 'Item'}</th>
+                      <th className="erp-th text-right">{language === 'bn' ? 'অর্ডার' : 'Ordered'}</th>
+                      <th className="erp-th text-right">{language === 'bn' ? 'রিসিভড' : 'Received'}</th>
+                      <th className="erp-th text-right">{language === 'bn' ? 'বাকি' : 'Pending'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(trackDoc.items || []).map((item, idx) => {
+                      const ord = item.orderedQty ?? item.qty ?? 0;
+                      const rcv = item.receivedQty ?? 0;
+                      const pending = Math.max(0, Number((ord - rcv).toFixed(4)));
+                      return (
+                        <tr key={`${item.productId}-${idx}`} className="hover:bg-slate-50/70">
+                          <td className="erp-td font-mono-num text-slate-400">{idx + 1}</td>
+                          <td className="erp-td font-medium text-slate-800">{item.productName}</td>
+                          <td className="erp-td text-right font-mono-num">
+                            {ord} {item.unit}
+                          </td>
+                          <td className="erp-td text-right font-mono-num text-emerald-700 font-semibold">
+                            {rcv} {item.unit}
+                          </td>
+                          <td className="erp-td text-right font-mono-num text-amber-700">
+                            {pending} {item.unit}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {trackDoc.note && (
+                <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  <span className="font-semibold text-slate-800">
+                    {language === 'bn' ? 'নোট:' : 'Note:'}
+                  </span>{' '}
+                  {trackDoc.note}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => handleExportSingleDoc(trackDoc)}
+                  className="erp-btn-secondary"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const docToOpen = trackDoc;
+                    setTrackDoc(null);
+                    setPreviewDoc(docToOpen);
+                  }}
+                  className="erp-btn-dark"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{language === 'bn' ? 'প্রিন্ট / ইনভয়েস' : 'Print / Invoice'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTrackDoc(null)}
+                  className="erp-btn-secondary"
+                >
+                  {language === 'bn' ? 'বন্ধ করুন' : 'Close'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* CUSTOM WORKFLOW INVOICE / PURCHASE REQUISITION DETAIL MODAL */}
       {previewDoc &&
         (previewDoc.type === 'PR' || previewDoc.type === 'PR_CASH' ? (
@@ -3623,6 +3816,7 @@ export const PurchasesAndSuppliers: React.FC<{
             doc={previewDoc}
             shop={shop}
             supplier={suppliers.find((s) => s.id === previewDoc.supplierId)}
+            products={products}
             initialLang={language}
             onClose={() => setPreviewDoc(null)}
           />

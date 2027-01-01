@@ -26,7 +26,9 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { t } from '../lib/i18n';
+import { getShopTaxConfig } from '../lib/countryTax';
+import { t, todayISO } from '../lib/i18n';
+import { getInventoryAlertSummary } from '../lib/inventoryAlerts';
 import { hasPermission } from '../lib/permissions';
 import { isShopModuleEnabled } from '../lib/shopModules';
 import { seedFullWorkflowDemoData } from '../lib/workflowDemoSeed';
@@ -306,8 +308,24 @@ export const ShopDashboard: React.FC = () => {
   if (session.portal === 'shop' && session.shopId && activeShopData.shop.id !== session.shopId) {
     return null;
   }
-  const { shop, notifications, locationTransfers, purchases } = activeShopData;
+  const { shop, notifications, locationTransfers, purchases, products } = activeShopData;
   const unreadCount = notifications.filter((n) => !n.read).length;
+  const liveAlertSummary = getInventoryAlertSummary(
+    products || [],
+    purchases || [],
+    locationTransfers || [],
+    todayISO()
+  );
+  const totalBadgeCount = unreadCount + liveAlertSummary.totalAlertCount;
+  const shopTaxCfg = getShopTaxConfig(shop);
+  const accountTierLabel =
+    session.portal === 'developer'
+      ? 'Platform Admin'
+      : session.role === 'Shop Owner'
+        ? language === 'bn'
+          ? 'শপ ওনার'
+          : 'Shop Owner'
+        : `${language === 'bn' ? 'স্টাফ' : 'Staff'} · ${session.role}`;
   const pendingTransferCount = (locationTransfers || []).filter(
     (tr) => tr.status === 'in_transit' || tr.status === 'partially_received'
   ).length;
@@ -673,7 +691,10 @@ export const ShopDashboard: React.FC = () => {
             </button>
             <div className="min-w-0">
               <div className="text-[11px] text-slate-500 truncate">
-                {shop.name} <span aria-hidden="true">/</span> {currentNavLabel}
+                {shop.name} <span aria-hidden="true">/</span> {currentNavLabel}{' '}
+                <span className="hidden md:inline text-slate-400">
+                  · {accountTierLabel} · {shopTaxCfg.countryCode} ({shopTaxCfg.taxLabel} {shopTaxCfg.taxRate}%)
+                </span>
               </div>
               <h1 className="text-base sm:text-lg font-display font-bold text-slate-900 truncate tracking-tight">
                 {currentNavLabel}
@@ -708,16 +729,24 @@ export const ShopDashboard: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={() => setActiveNav('notifications')}
+              onClick={() => setActiveNav(liveAlertSummary.totalAlertCount > 0 ? 'overview' : 'notifications')}
               className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium border rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                 activeNav === 'notifications'
                   ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  : liveAlertSummary.expiredProducts.length > 0
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                    : liveAlertSummary.totalAlertCount > 0
+                      ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
-              title={language === 'bn' ? 'নোটিফিকেশন' : 'Notifications'}
+              title={
+                language === 'bn'
+                  ? `নোটিফিকেশন: ${unreadCount} · মেয়াদ/শর্ট অ্যালার্ট: ${liveAlertSummary.totalAlertCount}`
+                  : `Notifications: ${unreadCount} · Expiry/Short Alerts: ${liveAlertSummary.totalAlertCount}`
+              }
             >
               <Bell className="w-3.5 h-3.5" />
-              <span className="font-mono-num">{unreadCount}</span>
+              <span className="font-mono-num">{totalBadgeCount}</span>
             </button>
 
             <div className="erp-segmented">

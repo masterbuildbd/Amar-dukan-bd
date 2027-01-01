@@ -611,7 +611,10 @@ export const InventoryHub: React.FC<{
                     <tr key={tr.id}>
                       <td className="erp-td font-mono font-semibold text-slate-900">{tr.transferNumber}</td>
                       <td className="erp-td font-mono text-slate-600">{formatBDDate(tr.date, language)}</td>
-                      <td className="erp-td text-slate-700">{tr.fromLocation} → {tr.toLocation}</td>
+                      <td className="erp-td text-slate-700">
+                        {maskLocationForNonTransferViews(tr.fromLocation, shop.warehouses || ['Main Store'])} →{' '}
+                        {maskLocationForNonTransferViews(tr.toLocation, shop.warehouses || ['Main Store'])}
+                      </td>
                       <td className="erp-td text-right font-mono-num">{tr.items.length}</td>
                       <td className="erp-td">
                         <span className="px-2 py-0.5 text-[10px] font-semibold uppercase rounded bg-amber-50 text-amber-800 border border-amber-200">
@@ -742,7 +745,10 @@ export const InventoryHub: React.FC<{
                       <td className="erp-td font-medium text-slate-900">{log.productName}</td>
                       <td className="erp-td text-right font-mono-num font-semibold">{log.qty} {log.unit}</td>
                       <td className="erp-td text-slate-600">
-                        {log.warehouseFrom ? `${log.warehouseFrom} → ` : ''}{log.warehouseTo || 'Main Store'}
+                        {log.warehouseFrom
+                          ? `${maskLocationForNonTransferViews(log.warehouseFrom, shop.warehouses || ['Main Store'])} → `
+                          : ''}
+                        {maskLocationForNonTransferViews(log.warehouseTo || shop.warehouses?.[0] || 'Main Store', shop.warehouses || ['Main Store'])}
                       </td>
                       <td className="erp-td text-slate-500 max-w-xs truncate">{log.note}</td>
                       <td className="erp-td text-slate-600">{log.actorName}</td>
@@ -911,7 +917,12 @@ export const InventoryHub: React.FC<{
                       <td className="erp-td font-mono">{formatBDDate(l.date, language)}</td>
                       <td className="erp-td uppercase font-semibold text-[11px]">{String(l.type).replace(/_/g, ' ')}</td>
                       <td className="erp-td text-right font-mono-num font-semibold">{l.qty} {l.unit}</td>
-                      <td className="erp-td text-slate-600">{l.warehouseFrom ? `${l.warehouseFrom} → ` : ''}{l.warehouseTo || 'Main Store'}</td>
+                      <td className="erp-td text-slate-600">
+                        {l.warehouseFrom
+                          ? `${maskLocationForNonTransferViews(l.warehouseFrom, shop.warehouses || ['Main Store'])} → `
+                          : ''}
+                        {maskLocationForNonTransferViews(l.warehouseTo || shop.warehouses?.[0] || 'Main Store', shop.warehouses || ['Main Store'])}
+                      </td>
                       <td className="erp-td text-slate-500">{l.note}</td>
                       <td className="erp-td text-slate-600">{l.actorName}</td>
                     </tr>

@@ -226,6 +226,12 @@ export async function localCreateShopAccount(input: {
   businessType?: ShopCatalogKey;
   enabledModules?: ShopModuleKey[];
   productPermissions?: ProductPermissions;
+  countryCode?: string;
+  countryName?: string;
+  currency?: string;
+  currencySymbol?: string;
+  taxLabel?: string;
+  taxRate?: number;
 }): Promise<Shop> {
   assertDeveloperPortalAllowed();
   const shopId = makeLocalId(input.isDemo ? 'demo' : 'shop');
@@ -269,7 +275,12 @@ export async function localCreateShopAccount(input: {
     invoiceFooter: 'Thank you for your business.',
     invoiceSignature: input.ownerName.trim(),
     invoiceTemplate: 'modern',
-    currency: 'BDT',
+    currency: input.currency || 'BDT',
+    currencySymbol: input.currencySymbol || '৳',
+    countryCode: input.countryCode || 'BD',
+    countryName: input.countryName || 'Bangladesh',
+    taxLabel: input.taxLabel || 'VAT',
+    taxRate: typeof input.taxRate === 'number' ? input.taxRate : 15,
     defaultLanguage: 'en',
     customProductFields: [],
     customCustomerFields: [],
@@ -1298,7 +1309,7 @@ export function localCreateLocationTransferTransaction(
 export function localReceiveLocationTransferTransaction(
   shopId: string,
   transferId: string,
-  receivedEntries: { productId: string; receivedQty: number }[],
+  receivedEntries: { productId: string; receivedQty: number; expiryDate?: string }[],
   receiverNote: string,
   actorName: string,
   actorRole: string
@@ -1337,6 +1348,7 @@ export function localReceiveLocationTransferTransaction(
     const deltaBaseQty = Number((targetRecvBaseQty - (item.receivedBaseQty || 0)).toFixed(4));
     const deltaQty = Number((targetRecvQty - prevRecvQty).toFixed(4));
 
+    const cleanedExpiry = (entry?.expiryDate || item.expiryDate || '').trim();
     if (deltaBaseQty > 0) {
       const prod = products.find((p) => p.id === item.productId);
       if (prod) {
@@ -1345,6 +1357,7 @@ export function localReceiveLocationTransferTransaction(
           ...prod,
           currentStock: stockState.currentStock,
           locationStocks: stockState.locationStocks,
+          ...(cleanedExpiry ? { expiryDate: cleanedExpiry } : {}),
           updatedAt: now,
         });
 
@@ -1359,7 +1372,7 @@ export function localReceiveLocationTransferTransaction(
           baseQty: deltaBaseQty,
           warehouseFrom: safeFromLog,
           warehouseTo: safeToLog,
-          note: `Transfer Received (${existing.transferNumber})${receiverNote.trim() ? ` · ${receiverNote.trim()}` : ''}`,
+          note: `Transfer Received (${existing.transferNumber})${cleanedExpiry ? ` · Exp: ${cleanedExpiry}` : ''}${receiverNote.trim() ? ` · ${receiverNote.trim()}` : ''}`,
           actorName,
           date: recvDate,
           createdAt: now,
@@ -1372,6 +1385,7 @@ export function localReceiveLocationTransferTransaction(
       ...item,
       receivedQty: Number(targetRecvQty.toFixed(4)),
       receivedBaseQty: targetRecvBaseQty,
+      ...(cleanedExpiry ? { expiryDate: cleanedExpiry } : {}),
     };
   });
 

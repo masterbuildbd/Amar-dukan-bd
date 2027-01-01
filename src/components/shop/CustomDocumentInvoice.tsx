@@ -7,14 +7,17 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { formatDDMMYYYY, getPackingSizeLabel } from '../../lib/erpViews';
 import { exportRowsToExcel } from '../../lib/exportUtils';
-import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
+import { formatShopMoney, getShopTaxConfig } from '../../lib/countryTax';
+import { formatBDDate, todayISO } from '../../lib/i18n';
 import { encryptInvoiceQrPayload } from '../../lib/invoiceCrypto';
 import { amountToInvoiceWords } from '../../lib/invoiceFormatting';
 import { triggerPrint } from '../../lib/printUtils';
-import { Purchase, PurchaseDocumentType, Shop, Supplier } from '../../types';
+import { Product, Purchase, PurchaseDocumentType, Shop, Supplier } from '../../types';
 import { PrintPortal } from '../PrintPortal';
 import { InvoiceQrBlock } from './InvoiceQrBlock';
+import { StandardPrintSheet } from './StandardPrintSheet';
 
 interface WorkflowInvoiceMeta {
   titleEn: string;
@@ -156,6 +159,7 @@ export interface CustomDocumentInvoiceProps {
   doc: Purchase;
   shop: Shop;
   supplier?: Supplier;
+  products?: Product[];
   initialLang: 'en' | 'bn';
   onClose: () => void;
 }
@@ -164,15 +168,14 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
   doc,
   shop,
   supplier,
+  products = [],
   initialLang,
   onClose,
 }) => {
   const meta = WORKFLOW_INVOICE_META[doc.type] || WORKFLOW_INVOICE_META.GRN;
 
   const [lang, setLang] = useState<'en' | 'bn'>(initialLang);
-  const [template, setTemplate] = useState<'classic' | 'modern' | 'thermal'>(
-    shop.invoiceTemplate || 'modern'
-  );
+  const [template, setTemplate] = useState<'sheet' | 'classic' | 'modern' | 'thermal'>('sheet');
   const [showCustomize, setShowCustomize] = useState(false);
 
   const [customTitle, setCustomTitle] = useState(
@@ -253,10 +256,123 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
     d: doc.date,
     t: doc.totalAmount,
   });
+  const isSheet = template === 'sheet';
   const isThermal = template === 'thermal';
   const isClassic = template === 'classic';
   const shopInitial = (shop.name || 'D').trim().charAt(0).toUpperCase();
   const totalInWords = amountToInvoiceWords(doc.totalAmount, lang);
+
+  if (isSheet) {
+    const productById = new Map(products.map((p) => [p.id, p]));
+    const docMetaByType: Record<
+      PurchaseDocumentType,
+      { title: string; noLabel: string; q1: string; q2: string }
+    > = {
+      PR: { title: 'Purchase Requisition', noLabel: 'PR No', q1: 'Qty Requested', q2: 'Approved' },
+      PR_CASH: { title: 'Purchase Requisition', noLabel: 'PR No', q1: 'Qty Requested', q2: 'Approved' },
+      PO: { title: 'Purchase Order', noLabel: 'PO No', q1: 'Qty Ordered', q2: 'Received' },
+      GRN: { title: 'Goods Receipt Note', noLabel: 'GR No', q1: 'Qty Ordered', q2: 'Qty Received' },
+      PENDING_PUTAWAY: { title: 'Goods Receipt Note', noLabel: 'GR No', q1: 'Qty Ordered', q2: 'Qty Received' },
+      TRANSFER_OUTBOUND: { title: 'Transfer Out', noLabel: 'Transfer Out No', q1: 'Qty Sent', q2: 'Received' },
+      TRANSFER_INBOUND: { title: 'Transfer In', noLabel: 'Transfer In No', q1: 'Qty Sent', q2: 'Qty Received' },
+      PURCHASE: { title: 'Purchase Invoice', noLabel: 'Ref No', q1: 'Qty Ordered', q2: 'Received' },
+      RETURN: { title: 'Return Outward', noLabel: 'Return No', q1: 'Qty', q2: 'Returned' },
+      RETURN_OUTWARD: { title: 'Return Outward', noLabel: 'Return No', q1: 'Qty', q2: 'Returned' },
+      RETURN_INWARD: { title: 'Return Inward', noLabel: 'Return No', q1: 'Qty', q2: 'Received' },
+    };
+    const cfg = docMetaByType[doc.type] || docMetaByType.GRN;
+    const isTransfer = doc.type === 'TRANSFER_INBOUND' || doc.type === 'TRANSFER_OUTBOUND';
+    const locationDisplay = isTransfer
+      ? `${doc.warehouseFrom || '—'} → ${doc.warehouseTo || '—'}`
+      : doc.warehouseTo || doc.warehouseFrom || shop.warehouses?.[0] || 'Main Store';
+    const statusText = doc.status
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
+    const sheetRows = doc.items.map((item, idx) => {
+      const prod = productById.get(item.productId);
+      const itemNo =
+        item.productNumber || prod?.productNumber || item.productCode || prod?.code || '—';
+      const itemName = item.productName || prod?.nameEn || 'Item';
+      const itemNameOtherLang = prod?.nameBn || '';
+      const packingSize = prod ? getPackingSizeLabel(prod) : `${item.unit || 'unit'}`;
+      const uom = item.unit || prod?.baseUnit || 'Unit';
+      const qtyPrimary = item.orderedQty ?? item.qty ?? 0;
+      const qtySecondary =
+        doc.type === 'PR' || doc.type === 'PR_CASH'
+          ? doc.status === 'approved' || doc.status === 'converted_to_po' || doc.status === 'received'
+            ? item.orderedQty ?? item.qty ?? 0
+            : 0
+          : item.receivedQty ?? (doc.type === 'GRN' || doc.type === 'PURCHASE' ? item.qty ?? 0 : 0);
+      return {
+        idx: idx + 1,
+        itemNo,
+        itemName,
+        itemNameOtherLang,
+        packingSize,
+        uom,
+        qtyPrimary,
+        qtySecondary,
+        remark: doc.items.length === 1 && doc.note ? doc.note : '',
+      };
+    });
+
+    const subtitleParts = [
+      doc.linkedPoRef && doc.type !== 'PO' ? `PO No: ${doc.linkedPoRef}` : '',
+      doc.linkedPrnRef && doc.type !== 'PR' && doc.type !== 'PR_CASH' ? `PR No: ${doc.linkedPrnRef}` : '',
+      !isTransfer && doc.supplierName && !doc.supplierName.startsWith('Pending')
+        ? `Supplier: ${doc.supplierName}`
+        : '',
+    ].filter(Boolean);
+
+    return (
+      <PrintPortal>
+        <div
+          data-print-overlay="true"
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto print:static print:block print:overflow-visible print:bg-white print:p-0"
+          onClick={onClose}
+        >
+          <StandardPrintSheet
+            title={cfg.title}
+            docNoLabel={cfg.noLabel}
+            docNo={doc.referenceNo}
+            date={formatDDMMYYYY(doc.date)}
+            departmentName={doc.department || 'Operation'}
+            locationName={locationDisplay}
+            status={statusText}
+            subtitleMeta={subtitleParts.length > 0 ? subtitleParts.join(' · ') : undefined}
+            qtyPrimaryLabel={cfg.q1}
+            qtySecondaryLabel={cfg.q2}
+            rows={sheetRows}
+            exportFileName={`${cfg.noLabel.replace(/\s+/g, '')}-${doc.referenceNo}`}
+            onClose={onClose}
+            toolbarLeft={
+              <div className="erp-segmented">
+                {(['sheet', 'modern', 'classic', 'thermal'] as const).map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() => setTemplate(tpl)}
+                    className={`px-2.5 py-1 text-xs rounded-md capitalize whitespace-nowrap transition-colors ${
+                      template === tpl
+                        ? 'bg-white text-slate-900 font-semibold shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tpl === 'sheet'
+                      ? 'Print Sheet'
+                      : tpl === 'thermal'
+                        ? '80mm Thermal'
+                        : tpl}
+                  </button>
+                ))}
+              </div>
+            }
+          />
+        </div>
+      </PrintPortal>
+    );
+  }
 
   return (
     <PrintPortal>
@@ -275,7 +391,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <div className="erp-segmented">
-                {(['modern', 'classic', 'thermal'] as const).map((tpl) => (
+                {(['sheet', 'modern', 'classic', 'thermal'] as const).map((tpl) => (
                   <button
                     key={tpl}
                     type="button"
@@ -286,7 +402,11 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    {tpl === 'thermal' ? '80mm Thermal' : tpl}
+                    {tpl === 'sheet'
+                      ? 'Print Sheet'
+                      : tpl === 'thermal'
+                        ? '80mm Thermal'
+                        : tpl}
                   </button>
                 ))}
               </div>
@@ -524,7 +644,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                     </td>
                     {showPricing && (
                       <td className="py-1.5 text-right whitespace-nowrap tabular-nums font-semibold">
-                        {formatBDT(item.total, lang)}
+                        {formatShopMoney(item.total, shop, lang)}
                       </td>
                     )}
                   </tr>
@@ -536,18 +656,18 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
               <div className="space-y-1 pt-2 border-t border-dashed border-slate-400 text-[11px]">
                 <div className="flex justify-between font-bold text-xs">
                   <span>{lang === 'bn' ? 'সর্বমোট' : 'Total'}</span>
-                  <span className="tabular-nums">{formatBDT(doc.totalAmount, lang)}</span>
+                  <span className="tabular-nums">{formatShopMoney(doc.totalAmount, shop, lang)}</span>
                 </div>
                 {doc.paidAmount > 0 && (
                   <div className="flex justify-between">
                     <span>{lang === 'bn' ? 'পরিশোধিত' : 'Paid'}</span>
-                    <span className="tabular-nums">{formatBDT(doc.paidAmount, lang)}</span>
+                    <span className="tabular-nums">{formatShopMoney(doc.paidAmount, shop, lang)}</span>
                   </div>
                 )}
                 {doc.dueAmount > 0 && (
                   <div className="flex justify-between font-semibold">
                     <span>{lang === 'bn' ? 'বাকি' : 'Due'}</span>
-                    <span className="tabular-nums">{formatBDT(doc.dueAmount, lang)}</span>
+                    <span className="tabular-nums">{formatShopMoney(doc.dueAmount, shop, lang)}</span>
                   </div>
                 )}
               </div>
@@ -757,10 +877,10 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                         {showPricing && (
                           <>
                             <td className="py-2.5 px-3 text-right font-mono-num border-r border-slate-200 whitespace-nowrap">
-                              {formatBDT(item.unitPrice, lang)}
+                              {formatShopMoney(item.unitPrice, shop, lang)}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
-                              {formatBDT(item.total, lang)}
+                              {formatShopMoney(item.total, shop, lang)}
                             </td>
                           </>
                         )}
@@ -801,33 +921,50 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                   <div className="w-72 space-y-1.5 text-xs ml-auto">
                     <div className="flex justify-between py-0.5">
                       <span className="text-slate-600">{lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
-                      <span className="font-mono-num">{formatBDT(doc.subtotal, lang)}</span>
+                      <span className="font-mono-num">{formatShopMoney(doc.subtotal, shop, lang)}</span>
                     </div>
                     {doc.discount > 0 && (
                       <div className="flex justify-between py-0.5">
                         <span className="text-slate-600">{lang === 'bn' ? 'ছাড়' : 'Less: Discount'}</span>
-                        <span className="font-mono-num">-{formatBDT(doc.discount, lang)}</span>
+                        <span className="font-mono-num">-{formatShopMoney(doc.discount, shop, lang)}</span>
                       </div>
                     )}
+                    {(() => {
+                      const taxCfg = getShopTaxConfig(shop);
+                      const taxVal =
+                        typeof doc.vatAmount === 'number' && doc.vatAmount > 0
+                          ? doc.vatAmount
+                          : taxCfg.taxRate > 0 && doc.subtotal > 0
+                            ? Number((((Math.max(0, doc.subtotal - (doc.discount || 0))) * taxCfg.taxRate) / 100).toFixed(2))
+                            : 0;
+                      return taxVal > 0 ? (
+                        <div className="flex justify-between py-0.5">
+                          <span className="text-slate-600">
+                            {taxCfg.taxLabel} ({taxCfg.taxRate}%)
+                          </span>
+                          <span className="font-mono-num">{formatShopMoney(taxVal, shop, lang)}</span>
+                        </div>
+                      ) : null;
+                    })()}
                     {doc.charges > 0 && (
                       <div className="flex justify-between py-0.5">
                         <span className="text-slate-600">{lang === 'bn' ? 'অতিরিক্ত খরচ' : 'Charges'}</span>
-                        <span className="font-mono-num">{formatBDT(doc.charges, lang)}</span>
+                        <span className="font-mono-num">{formatShopMoney(doc.charges, shop, lang)}</span>
                       </div>
                     )}
                     <div className="flex justify-between font-bold text-sm py-2 mt-1 border-t border-slate-800 border-b-4 border-double border-b-slate-900 text-slate-900">
                       <span className="font-serif-classic tracking-wide">
                         {lang === 'bn' ? 'সর্বমোট' : 'Grand Total'}
                       </span>
-                      <span className="font-mono-num">{formatBDT(doc.totalAmount, lang)}</span>
+                      <span className="font-mono-num">{formatShopMoney(doc.totalAmount, shop, lang)}</span>
                     </div>
                     <div className="flex justify-between pt-1.5 text-slate-700">
                       <span>{lang === 'bn' ? 'পরিশোধিত' : 'Paid Amount'}</span>
-                      <span className="font-mono-num font-semibold">{formatBDT(doc.paidAmount, lang)}</span>
+                      <span className="font-mono-num font-semibold">{formatShopMoney(doc.paidAmount, shop, lang)}</span>
                     </div>
                     <div className="flex justify-between font-bold text-slate-900 pt-1 border-t border-slate-300">
                       <span>{lang === 'bn' ? 'বাকি' : 'Balance Due'}</span>
-                      <span className="font-mono-num">{formatBDT(doc.dueAmount, lang)}</span>
+                      <span className="font-mono-num">{formatShopMoney(doc.dueAmount, shop, lang)}</span>
                     </div>
                   </div>
                 )}
@@ -1043,10 +1180,10 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                         {showPricing && (
                           <>
                             <td className="py-3 px-3.5 text-right font-mono-num text-slate-600 whitespace-nowrap">
-                              {formatBDT(item.unitPrice, lang)}
+                              {formatShopMoney(item.unitPrice, shop, lang)}
                             </td>
                             <td className="py-3 px-3.5 text-right font-mono-num font-semibold text-slate-900 whitespace-nowrap">
-                              {formatBDT(item.total, lang)}
+                              {formatShopMoney(item.total, shop, lang)}
                             </td>
                           </>
                         )}
@@ -1087,27 +1224,44 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                   <div className="w-72 space-y-2 text-xs ml-auto">
                     <div className="flex justify-between px-1">
                       <span className="text-slate-500">{lang === 'bn' ? 'সাবটোটাল' : 'Subtotal'}</span>
-                      <span className="font-mono-num">{formatBDT(doc.subtotal, lang)}</span>
+                      <span className="font-mono-num">{formatShopMoney(doc.subtotal, shop, lang)}</span>
                     </div>
                     {doc.discount > 0 && (
                       <div className="flex justify-between px-1">
                         <span className="text-slate-500">{lang === 'bn' ? 'ছাড়' : 'Discount'}</span>
-                        <span className="font-mono-num">-{formatBDT(doc.discount, lang)}</span>
+                        <span className="font-mono-num">-{formatShopMoney(doc.discount, shop, lang)}</span>
                       </div>
                     )}
+                    {(() => {
+                      const taxCfg = getShopTaxConfig(shop);
+                      const taxVal =
+                        typeof doc.vatAmount === 'number' && doc.vatAmount > 0
+                          ? doc.vatAmount
+                          : taxCfg.taxRate > 0 && doc.subtotal > 0
+                            ? Number((((Math.max(0, doc.subtotal - (doc.discount || 0))) * taxCfg.taxRate) / 100).toFixed(2))
+                            : 0;
+                      return taxVal > 0 ? (
+                        <div className="flex justify-between px-1">
+                          <span className="text-slate-500">
+                            {taxCfg.taxLabel} ({taxCfg.taxRate}%)
+                          </span>
+                          <span className="font-mono-num">{formatShopMoney(taxVal, shop, lang)}</span>
+                        </div>
+                      ) : null;
+                    })()}
                     {doc.charges > 0 && (
                       <div className="flex justify-between px-1">
                         <span className="text-slate-500">{lang === 'bn' ? 'অতিরিক্ত খরচ' : 'Charges'}</span>
-                        <span className="font-mono-num">{formatBDT(doc.charges, lang)}</span>
+                        <span className="font-mono-num">{formatShopMoney(doc.charges, shop, lang)}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between bg-slate-900 text-white px-3.5 py-2.5 rounded-lg font-semibold text-sm">
                       <span>{lang === 'bn' ? 'সর্বমোট' : 'Grand Total'}</span>
-                      <span className="font-mono-num">{formatBDT(doc.totalAmount, lang)}</span>
+                      <span className="font-mono-num">{formatShopMoney(doc.totalAmount, shop, lang)}</span>
                     </div>
                     <div className="flex justify-between px-1 text-emerald-700 font-medium">
                       <span>{lang === 'bn' ? 'পরিশোধিত' : 'Paid'}</span>
-                      <span className="font-mono-num">{formatBDT(doc.paidAmount, lang)}</span>
+                      <span className="font-mono-num">{formatShopMoney(doc.paidAmount, shop, lang)}</span>
                     </div>
                     <div className="flex justify-between px-3.5 py-2 rounded-lg bg-slate-50 border border-slate-200 font-semibold text-slate-900">
                       <span>{lang === 'bn' ? 'বাকি' : 'Balance Due'}</span>
@@ -1116,7 +1270,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
                           doc.dueAmount > 0 ? 'text-amber-700' : 'text-emerald-700'
                         }`}
                       >
-                        {formatBDT(doc.dueAmount, lang)}
+                        {formatShopMoney(doc.dueAmount, shop, lang)}
                       </span>
                     </div>
                   </div>

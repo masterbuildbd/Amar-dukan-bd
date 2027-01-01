@@ -17,6 +17,11 @@ import { triggerPrint } from '../../lib/printUtils';
 import { LocationTransfer, Product, Shop } from '../../types';
 import { PrintPortal } from '../PrintPortal';
 import { InvoiceQrBlock } from './InvoiceQrBlock';
+import {
+  StandardPrintItemRow,
+  StandardPrintSheet,
+  StandardPrintTrackingRow,
+} from './StandardPrintSheet';
 
 export type TransferInvoiceCopy = 'sender' | 'receiver';
 
@@ -148,17 +153,163 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
   const shopInitial = (shop.name || 'D').trim().charAt(0).toUpperCase();
   const totalInWords = amountToInvoiceWords(transfer.totalValue, lang);
 
-  const rawNoDigits = (isSenderCopy ? transfer.transferNumber : transfer.receiverInvoiceNo)
-    .match(/\d+/g)
-    ?.join('');
-  const previewNo = rawNoDigits ? rawNoDigits.replace(/^0+/, '') || rawNoDigits : invoiceNo;
-  const previewTitle = isSenderCopy
-    ? `Transfer Outbound - No. ${previewNo} Preview`
-    : `Transfer Inbound - No. ${previewNo} Preview`;
   const previewDate = formatDDMMYYYY(
     isSenderCopy ? transfer.date : transfer.receivedDate || transfer.date
   );
   const productById = new Map(products.map((p) => [p.id, p]));
+
+  const sheetStatusLabel = (() => {
+    switch (transfer.status) {
+      case 'received':
+        return 'Received';
+      case 'partially_received':
+        return 'Partially Received';
+      case 'cancelled':
+        return 'Cancelled';
+      default:
+        return 'In Transit';
+    }
+  })();
+
+  const sheetSubtitleParts = [
+    transfer.transferNumber ? `Transfer Ref: ${transfer.transferNumber}` : '',
+    transfer.sentBy ? `Sent By: ${transfer.sentBy}` : '',
+    transfer.receivedBy ? `Received By: ${transfer.receivedBy}` : '',
+  ].filter(Boolean);
+
+  const sheetRows: StandardPrintItemRow[] = transfer.items.map((item, idx) => {
+    const prod = productById.get(item.productId);
+    return {
+      idx: idx + 1,
+      itemNo: prod?.productNumber || item.productCode || prod?.code || '—',
+      itemName: item.productNameEn || prod?.nameEn || '—',
+      itemNameOtherLang: item.productNameBn || prod?.nameBn || '',
+      packingSize:
+        item.packingSize || (prod ? getPackingSizeLabel(prod) : item.unit),
+      uom: item.unit,
+      qtyPrimary: Number(Number(item.sentQty).toFixed(4)),
+      qtySecondary: Number(Number(item.receivedQty).toFixed(4)),
+      remark: '',
+    };
+  });
+
+  const trackingRows: StandardPrintTrackingRow[] = [];
+  if (transfer.sentAt) {
+    trackingRows.push({
+      idx: trackingRows.length + 1,
+      dateTime: new Date(transfer.sentAt).toLocaleString(),
+      action: 'Dispatched',
+      userName: transfer.sentBy || 'Sender',
+    });
+  }
+  if (transfer.receivedAt) {
+    trackingRows.push({
+      idx: trackingRows.length + 1,
+      dateTime: new Date(transfer.receivedAt).toLocaleString(),
+      action:
+        transfer.status === 'partially_received' ? 'Partially Received' : 'Received',
+      userName: transfer.receivedBy || 'Receiver',
+    });
+  }
+  if (transfer.cancelledAt) {
+    trackingRows.push({
+      idx: trackingRows.length + 1,
+      dateTime: new Date(transfer.cancelledAt).toLocaleString(),
+      action: 'Cancelled',
+      userName: transfer.cancelledBy || 'System',
+    });
+  }
+
+  const sheetModeToggle = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="erp-segmented">
+        <button
+          type="button"
+          onClick={() => setViewFormat('preview')}
+          className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
+            viewFormat === 'preview'
+              ? 'bg-white text-slate-900 font-semibold shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Print Sheet
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewFormat('invoice')}
+          className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
+            viewFormat === 'invoice'
+              ? 'bg-white text-slate-900 font-semibold shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          Formal Invoice
+        </button>
+      </div>
+
+      <div className="erp-segmented">
+        <button
+          type="button"
+          onClick={() => setCopyMode('sender')}
+          className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
+            isSenderCopy
+              ? 'bg-white text-slate-900 font-semibold shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          {lang === 'bn' ? 'প্রেরক (Out)' : 'Outbound (Out)'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setCopyMode('receiver')}
+          className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
+            !isSenderCopy
+              ? 'bg-white text-slate-900 font-semibold shadow-xs'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          {lang === 'bn' ? 'গ্রহণকারী (In)' : 'Inbound (In)'}
+        </button>
+      </div>
+    </div>
+  );
+
+  if (viewFormat === 'preview') {
+    return (
+      <PrintPortal>
+        <div
+          data-print-overlay="true"
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-start justify-center p-3 sm:p-5 overflow-y-auto print:static print:block print:overflow-visible print:bg-white print:p-0"
+          onClick={onClose}
+        >
+          <StandardPrintSheet
+            title={isSenderCopy ? 'Transfer Out' : 'Transfer In'}
+            docNoLabel={isSenderCopy ? 'Transfer Out No' : 'Transfer In No'}
+            docNo={
+              isSenderCopy
+                ? transfer.senderInvoiceNo || transfer.transferNumber
+                : transfer.receiverInvoiceNo || transfer.transferNumber
+            }
+            date={previewDate}
+            departmentName={transfer.departmentName || 'Operation'}
+            locationName={`${transfer.fromLocation} → ${transfer.toLocation}`}
+            status={sheetStatusLabel}
+            subtitleMeta={
+              sheetSubtitleParts.length > 0 ? sheetSubtitleParts.join(' · ') : undefined
+            }
+            qtyPrimaryLabel="Qty Sent"
+            qtySecondaryLabel={isSenderCopy ? 'Received' : 'Qty Received'}
+            rows={sheetRows}
+            trackingRows={trackingRows}
+            emptyMessage="No items in this transfer document."
+            exportFileName={`${isSenderCopy ? 'TransferOut' : 'TransferIn'}-${invoiceNo}`}
+            toolbarLeft={sheetModeToggle}
+            onClose={onClose}
+          />
+        </div>
+      </PrintPortal>
+    );
+  }
 
   return (
     <PrintPortal>
@@ -168,66 +319,13 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
     >
       <div
         data-print-card="true"
-        className={`rounded-xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-4 print:bg-white print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 ${
-          viewFormat === 'preview'
-            ? 'bg-[#f1f3f5] border border-slate-300 max-w-[1100px]'
-            : `bg-white border border-slate-200 ${isThermal ? 'max-w-md' : 'max-w-[840px]'}`
-        }`}
+        className={`rounded-xl shadow-2xl w-full my-4 sm:my-6 p-4 sm:p-6 space-y-4 print:bg-white print:shadow-none print:border-none print:rounded-none print:max-w-none print:my-0 print:p-0 bg-white border border-slate-200 ${isThermal ? 'max-w-md' : 'max-w-[840px]'}`}
       >
         {/* Toolbar (hidden on print) */}
         <div className="space-y-3 pb-3 border-b border-slate-300/80 no-print">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="erp-segmented">
-                <button
-                  type="button"
-                  onClick={() => setViewFormat('preview')}
-                  className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
-                    viewFormat === 'preview'
-                      ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewFormat('invoice')}
-                  className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
-                    viewFormat === 'invoice'
-                      ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Formal Invoice
-                </button>
-              </div>
-
-              <div className="erp-segmented">
-                <button
-                  type="button"
-                  onClick={() => setCopyMode('sender')}
-                  className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
-                    isSenderCopy
-                      ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {lang === 'bn' ? 'প্রেরক (Out)' : 'Outbound'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCopyMode('receiver')}
-                  className={`px-3 py-1.5 text-xs rounded-md whitespace-nowrap transition-colors ${
-                    !isSenderCopy
-                      ? 'bg-white text-slate-900 font-semibold shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {lang === 'bn' ? 'গ্রহণকারী (In)' : 'Inbound'}
-                </button>
-              </div>
-
+              {sheetModeToggle}
               {viewFormat === 'invoice' && (
                 <>
                   <div className="erp-segmented">
@@ -334,155 +432,8 @@ export const TransferDocumentInvoice: React.FC<TransferDocumentInvoiceProps> = (
           </div>
         </div>
 
-        {/* Exact Screenshot-Matched Preview Mode */}
-        {viewFormat === 'preview' ? (
-          <div data-print-sheet="transfer-preview" className="space-y-4">
-            <h2 className="text-[20px] font-bold text-[#1f2937] tracking-tight">
-              {previewTitle}
-            </h2>
-
-            {/* 2-Column Metadata Header Table */}
-            <div className="overflow-x-auto max-w-[780px] border border-[#b8c2cc] bg-white">
-              <table className="w-full border-collapse text-[12px] text-[#1f2937]">
-                <tbody>
-                  <tr className="bg-[#eef1f4]">
-                    <th className="border border-[#c5ced6] px-3 py-1.5 text-left font-bold w-[36%]">
-                      Department Name
-                    </th>
-                    <td className="border border-[#c5ced6] px-3 py-1.5 text-left">
-                      Operation
-                    </td>
-                  </tr>
-                  <tr className="bg-white">
-                    <th className="border border-[#c5ced6] px-3 py-1.5 text-left font-bold">
-                      Location Name
-                    </th>
-                    <td className="border border-[#c5ced6] px-3 py-1.5 text-left font-medium">
-                      {transfer.fromLocation} =&gt; {transfer.toLocation}
-                    </td>
-                  </tr>
-                  <tr className="bg-[#eef1f4]">
-                    <th className="border border-[#c5ced6] px-3 py-1.5 text-left font-bold">
-                      Date
-                    </th>
-                    <td className="border border-[#c5ced6] px-3 py-1.5 text-left font-mono-num">
-                      {previewDate}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* 8-Column Preview Items Table */}
-            <div className="overflow-x-auto print:overflow-visible border border-[#b8c2cc] bg-white">
-              <table className="w-full min-w-[720px] print:min-w-0 table-fixed border-collapse text-[11.5px] leading-tight text-[#1f2937]">
-                <thead>
-                  <tr className="bg-[#eef1f4]">
-                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[4%]">#</th>
-                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[15%]">
-                      Category Name
-                    </th>
-                    <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center w-[24%]">
-                      Item Name
-                    </th>
-                    <th className="border border-[#c5ced6] px-2.5 py-2 font-bold text-center w-[21%]">
-                      Item Name (Other Lang.)
-                    </th>
-                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[10%]">
-                      Brand Name
-                    </th>
-                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[10%]">
-                      Packing Size
-                    </th>
-                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[8%]">
-                      UOM
-                    </th>
-                    <th className="border border-[#c5ced6] px-2 py-2 font-bold text-center w-[8%]">
-                      Qty
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {transfer.items.map((item, idx) => {
-                    const prod = productById.get(item.productId);
-                    const categoryName = item.categoryName || prod?.category || 'General';
-                    const itemName = item.productNameEn || prod?.nameEn || '—';
-                    const itemNameOther = item.productNameBn || prod?.nameBn || '';
-                    const brandName = item.brandName || prod?.brand || 'N/A';
-                    const packingSize =
-                      item.packingSize || (prod ? getPackingSizeLabel(prod) : `1 ${item.unit}`);
-                    const qtyVal = isSenderCopy
-                      ? item.sentQty
-                      : item.receivedQty > 0
-                        ? item.receivedQty
-                        : item.sentQty;
-
-                    return (
-                      <tr
-                        key={`${item.productId}-${idx}`}
-                        className={idx % 2 === 1 ? 'bg-[#f4f6f8]' : 'bg-white'}
-                      >
-                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center font-mono-num">
-                          {idx + 1}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
-                          {categoryName}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center break-words">
-                          {itemName}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2.5 py-1.5 text-center break-words">
-                          {itemNameOther}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
-                          {brandName}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
-                          {packingSize}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center break-words">
-                          {item.unit}
-                        </td>
-                        <td className="border border-[#c5ced6] px-2 py-1.5 text-center font-mono-num">
-                          {Number(Number(qtyVal).toFixed(4))}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Bottom-Left PRINT & EXIT Buttons */}
-            <div className="flex flex-wrap items-center gap-2 pt-1 no-print">
-              <button
-                type="button"
-                onClick={() =>
-                  triggerPrint({
-                    mode:
-                      viewFormat === 'preview'
-                        ? 'landscape'
-                        : isThermal
-                          ? 'thermal'
-                          : 'portrait',
-                  })
-                }
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-bold uppercase tracking-wide rounded-sm bg-[#1D6FA5] hover:bg-[#165A86] text-white transition-colors"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>PRINT</span>
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-[12px] font-bold uppercase tracking-wide rounded-sm bg-[#8B2635] hover:bg-[#701e2b] text-white transition-colors"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>EXIT</span>
-              </button>
-            </div>
-          </div>
-        ) : isThermal ? (
+        {/* Formal Invoice Mode (Thermal / Modern / Classic) */}
+        {isThermal ? (
           <div
             data-print-sheet="thermal"
             className="max-w-[340px] mx-auto font-mono text-[11px] text-slate-900 space-y-3 border border-dashed border-slate-300 p-4 print:border-none print:p-0"

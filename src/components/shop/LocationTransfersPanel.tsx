@@ -148,6 +148,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
   // Receive Modal
   const [receiveTarget, setReceiveTarget] = useState<LocationTransfer | null>(null);
   const [receiveQtys, setReceiveQtys] = useState<Record<string, number>>({});
+  const [receiveExpiries, setReceiveExpiries] = useState<Record<string, string>>({});
   const [receiverNote, setReceiverNote] = useState('');
   const [openReceiverInvoiceOnConfirm, setOpenReceiverInvoiceOnConfirm] = useState(true);
 
@@ -543,10 +544,13 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
 
   const openReceiveModal = (tr: LocationTransfer) => {
     const initial: Record<string, number> = {};
+    const initialExp: Record<string, string> = {};
     tr.items.forEach((item) => {
       initial[item.productId] = item.sentQty;
+      initialExp[item.productId] = item.expiryDate || '';
     });
     setReceiveQtys(initial);
+    setReceiveExpiries(initialExp);
     setReceiverNote(tr.receiverNote || '');
     setErrorMsg('');
     setReceiveTarget(tr);
@@ -555,13 +559,32 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
   const handleConfirmReceive = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!receiveTarget) return;
-    setBusy(true);
     setErrorMsg('');
+    const missingExpiryItems = receiveTarget.items.filter((item) => {
+      const val = Number(receiveQtys[item.productId] ?? item.sentQty);
+      const isReceivingNow = val > item.receivedQty + 0.0001;
+      const exp = (receiveExpiries[item.productId] || item.expiryDate || '').trim();
+      return isReceivingNow && !exp;
+    });
+    if (missingExpiryItems.length > 0) {
+      setErrorMsg(
+        `Expiry Date is required before receiving: ${missingExpiryItems
+          .map((i) => i.productNameEn)
+          .join(', ')}`
+      );
+      return;
+    }
+    setBusy(true);
     try {
       const entries = receiveTarget.items.map((item) => {
         const val = Number(receiveQtys[item.productId] ?? item.sentQty);
         const bounded = Math.min(item.sentQty, Math.max(item.receivedQty, val));
-        return { productId: item.productId, receivedQty: Number(bounded.toFixed(4)) };
+        const exp = (receiveExpiries[item.productId] || item.expiryDate || '').trim();
+        return {
+          productId: item.productId,
+          receivedQty: Number(bounded.toFixed(4)),
+          ...(exp ? { expiryDate: exp } : {}),
+        };
       });
       const updated = await receiveLocationTransferTransaction(
         shop.id,
@@ -2352,13 +2375,17 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                       <th className="erp-th text-right">Sent Qty</th>
                       <th className="erp-th text-right">Already Received</th>
                       <th className="erp-th text-right">Total Received Qty</th>
+                      <th className="erp-th text-center text-rose-700">Expiry Date *</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {receiveTarget.items.map((item) => {
                       const val = receiveQtys[item.productId] ?? item.sentQty;
+                      const expVal = receiveExpiries[item.productId] ?? item.expiryDate ?? '';
+                      const needsExp = val > item.receivedQty + 0.0001;
+                      const missingExp = needsExp && !expVal.trim();
                       return (
-                        <tr key={item.productId}>
+                        <tr key={item.productId} className={missingExp ? 'bg-rose-50/50' : ''}>
                           <td className="erp-td">
                             <div className="font-medium text-slate-900 text-xs">
                               {item.productNameEn}
@@ -2392,6 +2419,25 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
                               />
                               <span className="text-xs text-slate-500">{item.unit}</span>
                             </div>
+                          </td>
+                          <td className="erp-td text-center">
+                            <input
+                              type="date"
+                              value={expVal}
+                              onChange={(e) =>
+                                setReceiveExpiries((prev) => ({
+                                  ...prev,
+                                  [item.productId]: e.target.value,
+                                }))
+                              }
+                              required={needsExp}
+                              aria-label={`Expiry date for ${item.productNameEn}`}
+                              className={`erp-input w-36 text-xs font-mono-num ${
+                                missingExp
+                                  ? 'border-rose-500 bg-rose-50 text-rose-900 ring-1 ring-rose-300'
+                                  : ''
+                              }`}
+                            />
                           </td>
                         </tr>
                       );

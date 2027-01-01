@@ -60,7 +60,7 @@ test('Shop Owner gets read-only action status on open PO and cannot Putaway, Rec
   assert.equal(perms.canCancelDoc, false);
   assert.equal(perms.canConvertPrnToPo, false);
   assert.equal(perms.canCompletePutaway, false);
-  assert.equal(perms.readOnlyStatusNote, 'Developer Only · Awaiting Putaway / GR');
+  assert.equal(perms.readOnlyStatusNote, 'Awaiting Receiving');
 });
 
 test('Shop Owner gets partial/completed/cancelled PO action status labels cleanly', () => {
@@ -69,21 +69,21 @@ test('Shop Owner gets partial/completed/cancelled PO action status labels cleanl
     false,
     'en'
   );
-  assert.equal(partial.readOnlyStatusNote, 'Developer Only · Partial GR (40/100)');
+  assert.equal(partial.readOnlyStatusNote, 'Partial GR (40/100)');
 
   const received = getDocumentActionPermissions(
     { type: 'PO', status: 'received', items: sampleItems },
     false,
     'en'
   );
-  assert.equal(received.readOnlyStatusNote, 'Completed by Developer');
+  assert.equal(received.readOnlyStatusNote, 'Completed');
 
   const cancelled = getDocumentActionPermissions(
     { type: 'PO', status: 'cancelled', items: sampleItems },
     false,
     'en'
   );
-  assert.equal(cancelled.readOnlyStatusNote, 'Cancelled by Developer');
+  assert.equal(cancelled.readOnlyStatusNote, 'Cancelled');
 });
 
 test('Developer gets full PO and Putaway action capabilities', () => {
@@ -142,7 +142,7 @@ test('Cancel PRN is strictly Developer-only for both PR and PR_CASH', () => {
     'en'
   );
   assert.equal(ownerCancelledPr.canCancelDoc, false);
-  assert.equal(ownerCancelledPr.readOnlyStatusNote, 'Cancelled by Developer');
+  assert.equal(ownerCancelledPr.readOnlyStatusNote, 'Cancelled');
 
   const devPr = getDocumentActionPermissions(
     { type: 'PR', status: 'requisition', items: sampleItems },

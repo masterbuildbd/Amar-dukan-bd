@@ -105,7 +105,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
   // New Goods Receipt Note form state
   const [lines, setLines] = useState<GrnLineDraft[]>(() =>
     initialSourceDoc && overrideShopData
-      ? buildGrnLineDrafts(initialSourceDoc, overrideShopData.products, todayISO())
+      ? buildGrnLineDrafts(initialSourceDoc, overrideShopData.products, '')
       : []
   );
   const [supplierServiceRating, setSupplierServiceRating] = useState(0);
@@ -275,7 +275,7 @@ export const GoodsReceiptQueue: React.FC<GoodsReceiptQueueProps> = ({
 
   const openGrnFormForSource = (doc: Purchase) => {
     if (!canCreateGr) return;
-    setLines(buildGrnLineDrafts(doc, products, todayISO()));
+    setLines(buildGrnLineDrafts(doc, products, ''));
     setSupplierServiceRating(0);
     setChallanNo('');
     setWarehouseTo(doc.warehouseTo || warehouses[0]);

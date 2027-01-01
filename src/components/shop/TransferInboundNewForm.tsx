@@ -27,6 +27,7 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
   const [appliedSearch, setAppliedSearch] = useState('');
   const [fetchOnlyFilled, setFetchOnlyFilled] = useState(false);
   const [acceptedMap, setAcceptedMap] = useState<Record<string, boolean>>({});
+  const [expiryDateMap, setExpiryDateMap] = useState<Record<string, string>>({});
   const [errorMsg, setErrorMsg] = useState('');
 
   const allPendingRows = useMemo(
@@ -51,11 +52,27 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
     setAcceptedMap((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const setExpiryDate = (key: string, value: string) => {
+    setErrorMsg('');
+    setExpiryDateMap((prev) => ({ ...prev, [key]: value }));
+  };
+
   const handleSave = async () => {
     setErrorMsg('');
-    const batches = groupAcceptedInboundByTransfer(allPendingRows, acceptedMap);
+    const batches = groupAcceptedInboundByTransfer(allPendingRows, acceptedMap, expiryDateMap);
     if (batches.length === 0) {
       setErrorMsg('Please check "Accepted" for at least one incoming transfer item.');
+      return;
+    }
+    const missingExpiryRows = allPendingRows.filter(
+      (row) => acceptedMap[row.key] && !(expiryDateMap[row.key] || row.item.expiryDate || '').trim()
+    );
+    if (missingExpiryRows.length > 0) {
+      setErrorMsg(
+        `Expiry Date is required before receiving: ${missingExpiryRows
+          .map((r) => r.itemName)
+          .join(', ')}`
+      );
       return;
     }
     try {
@@ -125,46 +142,49 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
         </label>
       </div>
 
-      {/* Exact Excel-Style 13-Column Grid */}
+      {/* Excel-Style 14-Column Grid with Mandatory Expiry Date */}
       <div className="overflow-x-auto border border-[#b8c2cc] bg-white">
-        <table className="w-full min-w-[860px] table-fixed border-collapse text-[11px] leading-tight text-slate-800">
+        <table className="w-full min-w-[980px] table-fixed border-collapse text-[11px] leading-tight text-slate-800">
           <thead>
             <tr className="bg-[#eef1f4] text-[#1f2937]">
               <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[3%]">#</th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[8.5%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[7.5%]">
                 Item Receipt Id
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[9%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[8.5%]">
                 Transferred From
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[9%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[8%]">
                 Category Name
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6.5%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[5.5%]">
                 Item No
               </th>
-              <th className="border border-[#c5ced6] px-1.5 py-2 font-bold text-center w-[13.5%]">
+              <th className="border border-[#c5ced6] px-1.5 py-2 font-bold text-center w-[12%]">
                 Item Name
               </th>
-              <th className="border border-[#c5ced6] px-1.5 py-2 font-bold text-center w-[10.5%]">
+              <th className="border border-[#c5ced6] px-1.5 py-2 font-bold text-center w-[8.5%]">
                 Item Name (Other Lang.)
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[7.5%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6.5%]">
                 Brand Name
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[7%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6.5%]">
                 Packing Size
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[5%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[4.5%]">
                 UOM
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[8%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[7%]">
                 Receipt Date
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[5.5%]">
                 Qty
               </th>
-              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6.5%]">
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[11%] text-rose-700">
+                Expiry Date *
+              </th>
+              <th className="border border-[#c5ced6] px-1 py-2 font-bold text-center w-[6%]">
                 Accepted
               </th>
             </tr>
@@ -172,65 +192,89 @@ export const TransferInboundNewForm: React.FC<TransferInboundNewFormProps> = ({
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={13} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={14} className="px-4 py-8 text-center text-slate-500">
                   {fetchOnlyFilled
                     ? 'No incoming items checked yet.'
                     : 'No pending incoming transfer items.'}
                 </td>
               </tr>
             ) : (
-              visibleRows.map((row, idx) => (
-                <tr
-                  key={row.key}
-                  className={idx % 2 === 1 ? 'bg-[#f4f6f8]' : 'bg-white'}
-                >
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num">
-                    {idx + 1}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
-                    {row.receiptId}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
-                    {row.transferredFrom}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
-                    {row.categoryName}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
-                    {row.itemNo}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1.5 py-1.5 text-center break-words">
-                    {row.itemName}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1.5 py-1.5 text-center break-words">
-                    {row.itemNameOtherLang}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
-                    {row.brandName}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
-                    {row.packingSize}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
-                    {row.uom}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
-                    {row.receiptDate}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num">
-                    {formatQtyTwoDecimals(row.pendingQty)}
-                  </td>
-                  <td className="border border-[#c5ced6] px-1 py-1.5 text-center">
-                    <input
-                      type="checkbox"
-                      checked={row.accepted}
-                      onChange={() => toggleAccepted(row.key)}
-                      aria-label={`Accept ${row.itemName} from ${row.transferredFrom}`}
-                      className="w-4 h-4 accent-[#2D6A4F] cursor-pointer"
-                    />
-                  </td>
-                </tr>
-              ))
+              visibleRows.map((row, idx) => {
+                const expVal = expiryDateMap[row.key] ?? row.item.expiryDate ?? '';
+                const missingExp = row.accepted && !expVal.trim();
+                return (
+                  <tr
+                    key={row.key}
+                    className={
+                      missingExp
+                        ? 'bg-rose-50/70'
+                        : idx % 2 === 1
+                          ? 'bg-[#f4f6f8]'
+                          : 'bg-white'
+                    }
+                  >
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num">
+                      {idx + 1}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
+                      {row.receiptId}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
+                      {row.transferredFrom}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
+                      {row.categoryName}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
+                      {row.itemNo}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1.5 py-1.5 text-center break-words">
+                      {row.itemName}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1.5 py-1.5 text-center break-words">
+                      {row.itemNameOtherLang}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
+                      {row.brandName}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
+                      {row.packingSize}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center break-words">
+                      {row.uom}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num break-words">
+                      {row.receiptDate}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center font-mono-num">
+                      {formatQtyTwoDecimals(row.pendingQty)}
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1 text-center">
+                      <input
+                        type="date"
+                        value={expVal}
+                        onChange={(e) => setExpiryDate(row.key, e.target.value)}
+                        aria-label={`Expiry date for ${row.itemName}`}
+                        required={row.accepted}
+                        className={`w-full h-7 px-1 text-[10px] font-mono-num rounded-sm border focus:outline-none ${
+                          missingExp
+                            ? 'border-rose-500 bg-rose-50 text-rose-900 ring-1 ring-rose-300'
+                            : 'border-slate-300 bg-white text-slate-800 focus:border-[#1B3252]'
+                        }`}
+                      />
+                    </td>
+                    <td className="border border-[#c5ced6] px-1 py-1.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={row.accepted}
+                        onChange={() => toggleAccepted(row.key)}
+                        aria-label={`Accept ${row.itemName} from ${row.transferredFrom}`}
+                        className="w-4 h-4 accent-[#2D6A4F] cursor-pointer"
+                      />
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

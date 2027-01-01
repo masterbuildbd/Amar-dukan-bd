@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { formatShopMoney, getShopTaxConfig } from '../../lib/countryTax';
 import {
   downloadInvoicePdf,
   exportRowsToExcel,
@@ -97,7 +98,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
   const [walkinAddress, setWalkinAddress] = useState<string>('');
   const [savingCustomer, setSavingCustomer] = useState<boolean>(false);
   const [discount, setDiscount] = useState<number>(0);
-  const [vatPercent, setVatPercent] = useState<number>(0);
+  const [vatPercent, setVatPercent] = useState<number>(() =>
+    getShopTaxConfig(activeShopData?.shop).taxRate
+  );
   const [deliveryCharge, setDeliveryCharge] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
   const [paidAmountInput, setPaidAmountInput] = useState<string>('');
@@ -1277,7 +1280,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
               {/* Adjustments */}
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Discount (৳)</label>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Discount ({getShopTaxConfig(activeShopData?.shop).currencySymbol})
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -1287,7 +1292,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">VAT (%)</label>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    {getShopTaxConfig(activeShopData?.shop).taxLabel} (%)
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -1297,7 +1304,9 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-500 mb-1">Delivery (৳)</label>
+                  <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                    Delivery ({getShopTaxConfig(activeShopData?.shop).currencySymbol})
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -2201,8 +2210,12 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                         )}
                         {previewSale.vatAmount > 0 && (
                           <div className="flex justify-between py-0.5">
-                            <span className="text-slate-600">VAT ({previewSale.vatPercent}%)</span>
-                            <span className="font-mono-num">{formatBDT(previewSale.vatAmount, invoiceLang)}</span>
+                            <span className="text-slate-600">
+                              {getShopTaxConfig(activeShopData?.shop).taxLabel} ({previewSale.vatPercent}%)
+                            </span>
+                            <span className="font-mono-num">
+                              {formatShopMoney(previewSale.vatAmount, activeShopData?.shop, invoiceLang)}
+                            </span>
                           </div>
                         )}
                         {previewSale.deliveryCharge > 0 && (
@@ -2435,8 +2448,12 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
                         )}
                         {previewSale.vatAmount > 0 && (
                           <div className="flex justify-between px-1">
-                            <span className="text-slate-500">VAT ({previewSale.vatPercent}%)</span>
-                            <span className="font-mono-num text-slate-800">{formatBDT(previewSale.vatAmount, invoiceLang)}</span>
+                            <span className="text-slate-500">
+                              {getShopTaxConfig(activeShopData?.shop).taxLabel} ({previewSale.vatPercent}%)
+                            </span>
+                            <span className="font-mono-num text-slate-800">
+                              {formatShopMoney(previewSale.vatAmount, activeShopData?.shop, invoiceLang)}
+                            </span>
                           </div>
                         )}
                         {previewSale.deliveryCharge > 0 && (

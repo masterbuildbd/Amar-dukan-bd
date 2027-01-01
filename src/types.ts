@@ -174,6 +174,11 @@ export interface Shop {
   invoiceSignature: string;
   invoiceTemplate: 'classic' | 'modern' | 'thermal';
   currency: string;
+  currencySymbol?: string;
+  countryCode?: string;
+  countryName?: string;
+  taxLabel?: string;
+  taxRate?: number;
   defaultLanguage: AppLanguage;
   customProductFields: string[];
   customCustomerFields: string[];
@@ -310,6 +315,7 @@ export interface LocationTransferItem {
   receivedBaseQty: number;
   unitCost: number;
   totalValue: number;
+  expiryDate?: string;
 }
 
 export interface LocationTransfer {

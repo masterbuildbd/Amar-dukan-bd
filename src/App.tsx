@@ -5,6 +5,7 @@
 
 import React from 'react';
 import { AppProvider, useApp } from './context/AppContext';
+import { ButtonRippleSystem } from './components/ButtonRippleSystem';
 import { DeveloperDashboard } from './components/DeveloperDashboard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginView } from './components/LoginView';
@@ -36,6 +37,7 @@ const WorkspaceRouter: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
+      <ButtonRippleSystem />
       <AppProvider>
         <WorkspaceRouter />
       </AppProvider>

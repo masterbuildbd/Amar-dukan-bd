@@ -20,9 +20,10 @@ import {
   updateShopFields,
   upsertShopSubdoc,
 } from '../../lib/firestoreService';
+import { getShopTaxConfig } from '../../lib/countryTax';
 import { formatBDDate, formatBDT, todayISO } from '../../lib/i18n';
 import { ATTENDANCE_STATUS_OPTIONS } from '../../lib/hrCalculations';
-import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS } from '../../lib/permissions';
+import { ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, hasPermission } from '../../lib/permissions';
 import { sanitizeShopForClient, sanitizeStaffForClient } from '../../lib/tenantSecurity';
 import { useBackLayer } from '../../lib/usePortalHistory';
 import {
@@ -134,6 +135,17 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
   if (!activeShopData || !session) return null;
   const { shop, employees, hrRecords, staff, notifications, activityLogs } = activeShopData;
   const isDeveloper = session.portal === 'developer';
+  const isShopOwner = session.role === 'Shop Owner';
+  const canManageUsersAndSettings = isDeveloper || isShopOwner;
+  const canViewHr = canManageUsersAndSettings || hasPermission(session.permissions, 'hr.manage');
+  const effectiveSubTab: SubTab =
+    (subTab === 'staff' || subTab === 'security' || subTab === 'settings') &&
+    !canManageUsersAndSettings
+      ? 'notifications'
+      : subTab === 'hr' && !canViewHr
+        ? 'notifications'
+        : subTab;
+  const shopTaxCfg = getShopTaxConfig(shop);
 
   const handleSaveEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -245,6 +257,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
 
   const handleCreateStaff = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canManageUsersAndSettings) return;
     if (staffForm.password.length < 4) return;
     setBusy(true);
     try {
@@ -381,41 +394,49 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="erp-segmented">
-          <button
-            type="button"
-            onClick={() => setSubTab('hr')}
-            className={`erp-segment-btn ${subTab === 'hr' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            HR & Payroll ({employees.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('staff')}
-            className={`erp-segment-btn ${subTab === 'staff' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            Staff & Roles ({staff.length})
-          </button>
+          {canViewHr && (
+            <button
+              type="button"
+              onClick={() => setSubTab('hr')}
+              className={`erp-segment-btn ${effectiveSubTab === 'hr' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              HR & Payroll ({employees.length})
+            </button>
+          )}
+          {canManageUsersAndSettings && (
+            <button
+              type="button"
+              onClick={() => setSubTab('staff')}
+              className={`erp-segment-btn ${effectiveSubTab === 'staff' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              Staff & Roles ({staff.length})
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setSubTab('notifications')}
-            className={`erp-segment-btn ${subTab === 'notifications' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            className={`erp-segment-btn ${effectiveSubTab === 'notifications' ? 'erp-segment-active' : 'erp-segment-idle'}`}
           >
             Notifications ({notifications.filter((n) => !n.read).length})
           </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('security')}
-            className={`erp-segment-btn ${subTab === 'security' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            Activity & Backup
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('settings')}
-            className={`erp-segment-btn ${subTab === 'settings' ? 'erp-segment-active' : 'erp-segment-idle'}`}
-          >
-            Shop Profile & Custom
-          </button>
+          {canManageUsersAndSettings && (
+            <button
+              type="button"
+              onClick={() => setSubTab('security')}
+              className={`erp-segment-btn ${effectiveSubTab === 'security' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              Activity & Backup
+            </button>
+          )}
+          {canManageUsersAndSettings && (
+            <button
+              type="button"
+              onClick={() => setSubTab('settings')}
+              className={`erp-segment-btn ${effectiveSubTab === 'settings' ? 'erp-segment-active' : 'erp-segment-idle'}`}
+            >
+              Shop Profile & Custom
+            </button>
+          )}
         </div>
       </div>
 
@@ -426,7 +447,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
       )}
 
       {/* HR & PAYROLL */}
-      {subTab === 'hr' && (
+      {effectiveSubTab === 'hr' && canViewHr && (
         <div className="space-y-5">
           <div className="flex justify-between items-center">
             <h2 className="text-sm font-semibold text-slate-900">Employees & Attendance</h2>
@@ -805,7 +826,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
       )}
 
       {/* STAFF & RBAC PERMISSIONS */}
-      {subTab === 'staff' && (
+      {effectiveSubTab === 'staff' && canManageUsersAndSettings && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form onSubmit={handleCreateStaff} className="lg:col-span-5 erp-card p-5 space-y-3 self-start">
             <div className="flex items-center gap-2 border-b border-slate-100 pb-2.5">
@@ -969,7 +990,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
       )}
 
       {/* NOTIFICATIONS CENTER */}
-      {subTab === 'notifications' && (
+      {effectiveSubTab === 'notifications' && (
         <div className="erp-card overflow-hidden">
           <div className="erp-card-header">
             <div className="flex items-center gap-2">
@@ -1010,7 +1031,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
       )}
 
       {/* ACTIVITY LOGS & SHOP BACKUP */}
-      {subTab === 'security' && (
+      {effectiveSubTab === 'security' && canManageUsersAndSettings && (
         <div className="space-y-5">
           <div className="erp-card p-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -1086,7 +1107,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
       )}
 
       {/* SHOP PROFILE & CUSTOMIZATION */}
-      {subTab === 'settings' && (
+      {effectiveSubTab === 'settings' && canManageUsersAndSettings && (
         <form onSubmit={handleSaveProfile} className="erp-card p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
@@ -1096,6 +1117,13 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
               <p className="text-xs text-slate-500 mt-0.5">
                 Configure store identity, invoice layout templates, custom attributes, and warehouses.
               </p>
+              <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-medium text-emerald-900">
+                <span>Country: <strong>{shopTaxCfg.countryName}</strong></span>
+                <span>·</span>
+                <span>Currency: <strong>{shopTaxCfg.currencyCode} ({shopTaxCfg.currencySymbol})</strong></span>
+                <span>·</span>
+                <span>Invoice Tax: <strong>{shopTaxCfg.taxLabel} {shopTaxCfg.taxRate}%</strong></span>
+              </div>
             </div>
             <button
               type="submit"

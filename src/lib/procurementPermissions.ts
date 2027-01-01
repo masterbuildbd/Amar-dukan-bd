@@ -65,37 +65,29 @@ export function getDocumentActionPermissions(
   // Shop Owner / Shop Staff: read-only status tracking for PO, GR, and Putaway actions
   let readOnlyStatusNote: string | null = null;
   if (isPendingPutaway) {
-    readOnlyStatusNote =
-      lang === 'bn' ? 'ডেভেলপার অ্যাকশন বাকি · Putaway' : 'Developer Only · Pending Putaway';
+    readOnlyStatusNote = lang === 'bn' ? 'Putaway অপেক্ষমাণ' : 'Pending Putaway';
   } else if (isPo) {
     if (doc.status === 'ordered') {
-      readOnlyStatusNote =
-        lang === 'bn'
-          ? 'ডেভেলপার অ্যাকশন বাকি · Putaway / GR / Cancel'
-          : 'Developer Only · Awaiting Putaway / GR';
+      readOnlyStatusNote = lang === 'bn' ? 'রিসিভের অপেক্ষায়' : 'Awaiting Receiving';
     } else if (doc.status === 'partially_received') {
       const totalOrdered = doc.items.reduce((acc, i) => acc + (i.orderedQty ?? i.qty), 0);
       const totalRcvd = doc.items.reduce((acc, i) => acc + (i.receivedQty ?? 0), 0);
       readOnlyStatusNote =
         lang === 'bn'
-          ? `ডেভেলপার অ্যাকশন · আংশিক GR (${totalRcvd}/${totalOrdered})`
-          : `Developer Only · Partial GR (${totalRcvd}/${totalOrdered})`;
+          ? `আংশিক GR (${totalRcvd}/${totalOrdered})`
+          : `Partial GR (${totalRcvd}/${totalOrdered})`;
     } else if (doc.status === 'received') {
-      readOnlyStatusNote =
-        lang === 'bn' ? 'ডেভেলপার কর্তৃক সম্পন্ন' : 'Completed by Developer';
+      readOnlyStatusNote = lang === 'bn' ? 'সম্পন্ন' : 'Completed';
     } else if (doc.status === 'cancelled') {
-      readOnlyStatusNote =
-        lang === 'bn' ? 'ডেভেলপার কর্তৃক বাতিল' : 'Cancelled by Developer';
+      readOnlyStatusNote = lang === 'bn' ? 'বাতিল' : 'Cancelled';
     }
   } else if (isPrn && doc.status === 'approved') {
     readOnlyStatusNote =
-      lang === 'bn' ? 'অনুমোদিত · ডেভেলপার PO/GR করবেন' : 'Approved · Developer PO/GR Pending';
+      lang === 'bn' ? 'অনুমোদিত · PO বাকি' : 'Approved · PO Pending';
   } else if (isPrn && doc.status === 'partially_received') {
-    readOnlyStatusNote =
-      lang === 'bn' ? 'ডেভেলপার আংশিক GR সম্পন্ন' : 'Developer Partial GR';
+    readOnlyStatusNote = lang === 'bn' ? 'আংশিক GR' : 'Partial GR';
   } else if (isPrn && doc.status === 'cancelled') {
-    readOnlyStatusNote =
-      lang === 'bn' ? 'ডেভেলপার কর্তৃক বাতিল' : 'Cancelled by Developer';
+    readOnlyStatusNote = lang === 'bn' ? 'বাতিল' : 'Cancelled';
   }
 
   return {

@@ -11,16 +11,20 @@ import {
   Users,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatBDDate, formatBDT, t, todayISO } from '../../lib/i18n';
+import { formatShopMoney, getShopTaxConfig } from '../../lib/countryTax';
+import { formatBDDate, t, todayISO } from '../../lib/i18n';
+import { getExpiryLabel, getInventoryAlertSummary } from '../../lib/inventoryAlerts';
 import { hasPermission } from '../../lib/permissions';
 import { isShopModuleEnabled } from '../../lib/shopModules';
 import { seedSampleTestDataForShop } from '../../lib/testDataSeed';
 
 type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly';
+type AlertTab = 'all' | 'expiry' | 'short_stock' | 'short_received';
 
 export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ onNavigate }) => {
   const { activeShopData, session, language, refreshActiveShop } = useApp();
   const [period, setPeriod] = useState<ReportPeriod>('daily');
+  const [alertTab, setAlertTab] = useState<AlertTab>('all');
   const [seedMessage, setSeedMessage] = useState('');
 
   const products = activeShopData?.products || [];
@@ -62,6 +66,8 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
     const grossProfit = totalSales - cogs;
     const netProfit = grossProfit - totalExpenses;
 
+    const alertSummary = getInventoryAlertSummary(products, purchases, locationTransfers, today);
+
     return {
       todaySales,
       todaySalesCount: todaySalesList.length,
@@ -72,6 +78,7 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
       totalProducts: products.length,
       availableStockUnits,
       lowStockProducts,
+      alertSummary,
       pendingPutawayCount,
       pendingTransferCount,
       totalCustomers: customers.length,
@@ -125,24 +132,27 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
   }, [sales, period, language]);
 
   if (!activeShopData || !session) return null;
+  const shop = activeShopData.shop;
+  const taxCfg = getShopTaxConfig(shop);
+  const fmtMoney = (amt: number) => formatShopMoney(amt, shop, language);
 
   const heroMetrics = [
     {
       label: t(language, 'todaySales'),
-      value: formatBDT(stats.todaySales, language),
+      value: fmtMoney(stats.todaySales),
       sub: `${stats.todaySalesCount} ${language === 'bn' ? 'টি ইনভয়েস আজ' : 'invoices today'}`,
       tone: 'text-emerald-700',
     },
     {
       label: t(language, 'totalSales'),
-      value: formatBDT(stats.totalSales, language),
+      value: fmtMoney(stats.totalSales),
       sub: `${stats.totalSalesCount} ${language === 'bn' ? 'টি মোট অর্ডার' : 'total orders'}`,
       tone: 'text-slate-900',
     },
     canViewProfit
       ? {
           label: t(language, 'grossProfit'),
-          value: formatBDT(stats.grossProfit, language),
+          value: fmtMoney(stats.grossProfit),
           sub: language === 'bn' ? 'ক্রয়মূল্য বাদে আয়' : 'Revenue minus COGS',
           tone: 'text-emerald-700',
         }
@@ -155,23 +165,28 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
     canViewProfit
       ? {
           label: t(language, 'netProfit'),
-          value: formatBDT(stats.netProfit, language),
-          sub: `${language === 'bn' ? 'মোট খরচ:' : 'Expenses:'} ${formatBDT(stats.totalExpenses, language)}`,
+          value: fmtMoney(stats.netProfit),
+          sub: `${language === 'bn' ? 'মোট খরচ:' : 'Expenses:'} ${fmtMoney(stats.totalExpenses)}`,
           tone: stats.netProfit >= 0 ? 'text-emerald-700' : 'text-rose-600',
         }
       : {
-          label: t(language, 'lowStock'),
-          value: String(stats.lowStockProducts.length),
-          sub: stats.lowStockProducts.length > 0 ? 'Action required' : 'All healthy',
-          tone: stats.lowStockProducts.length > 0 ? 'text-amber-700' : 'text-emerald-700',
+          label: language === 'bn' ? 'স্টক ও মেয়াদ অ্যালার্ট' : 'Stock & Expiry Alerts',
+          value: String(stats.alertSummary.totalAlertCount),
+          sub:
+            stats.alertSummary.expiredProducts.length > 0
+              ? `${stats.alertSummary.expiredProducts.length} expired · ${stats.lowStockProducts.length} short`
+              : stats.alertSummary.totalAlertCount > 0
+                ? 'Action required'
+                : 'All healthy',
+          tone: stats.alertSummary.totalAlertCount > 0 ? 'text-rose-600' : 'text-emerald-700',
         },
   ];
 
   const secondaryMetrics = [
     ...(canViewCost
       ? [
-          { label: t(language, 'todayPurchase'), value: formatBDT(stats.todayPurchase, language) },
-          { label: t(language, 'totalPurchase'), value: formatBDT(stats.totalPurchase, language) },
+          { label: t(language, 'todayPurchase'), value: fmtMoney(stats.todayPurchase) },
+          { label: t(language, 'totalPurchase'), value: fmtMoney(stats.totalPurchase) },
         ]
       : []),
     {
@@ -179,22 +194,32 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
       value: `${stats.totalProducts} SKUs · ${Number(stats.availableStockUnits.toFixed(1))} units`,
     },
     {
-      label: language === 'bn' ? 'পেন্ডিং পুটঅ্যাওয়ে' : 'Pending Putaway',
-      value: `${stats.pendingPutawayCount} ${language === 'bn' ? 'টি স্লিপ' : 'slips'}`,
+      label: language === 'bn' ? 'মেয়াদ অ্যালার্ট' : 'Expiry Alerts',
+      value: `${stats.alertSummary.expiredProducts.length} exp · ${stats.alertSummary.expiringSoonProducts.length} soon`,
     },
     {
       label: t(language, 'customerDue'),
-      value: `${formatBDT(stats.customerDue, language)} · ${stats.totalCustomers} ${language === 'bn' ? 'জন' : 'accts'}`,
+      value: `${fmtMoney(stats.customerDue)} · ${stats.totalCustomers} ${language === 'bn' ? 'জন' : 'accts'}`,
     },
     ...(canViewCost
       ? [
           {
             label: t(language, 'supplierDue'),
-            value: `${formatBDT(stats.supplierDue, language)} · ${stats.totalSuppliers} ${language === 'bn' ? 'জন' : 'vendors'}`,
+            value: `${fmtMoney(stats.supplierDue)} · ${stats.totalSuppliers} ${language === 'bn' ? 'জন' : 'vendors'}`,
           },
         ]
       : []),
   ];
+
+  const expiryAlerts = [
+    ...stats.alertSummary.expiredProducts,
+    ...stats.alertSummary.expiringSoonProducts,
+  ];
+  const shortStockAlerts = [
+    ...stats.alertSummary.outOfStockProducts,
+    ...stats.alertSummary.lowStockProducts,
+  ];
+  const shortReceivedAlerts = stats.alertSummary.shortReceivedItems;
 
   return (
     <div className="space-y-6">
@@ -202,11 +227,13 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
       <div className="erp-card p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-base sm:text-lg font-display font-bold text-slate-900">
-            {activeShopData.shop.name}
+            {shop.name}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeShopData.shop.address} · {activeShopData.shop.openingHours} · Model:{' '}
-            <strong className="text-slate-700">{activeShopData.shop.shopModel || 'Full ERP'}</strong>
+            {shop.address} · {shop.openingHours} ·{' '}
+            <strong className="text-slate-700">{taxCfg.countryName}</strong> ({taxCfg.currencyCode} ·{' '}
+            {taxCfg.taxLabel} {taxCfg.taxRate}%) · Model:{' '}
+            <strong className="text-slate-700">{shop.shopModel || 'Full ERP'}</strong>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -370,14 +397,14 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
                       <td className="erp-td font-medium text-slate-800">{row.label}</td>
                       <td className="erp-td text-right font-mono-num text-slate-600">{row.count}</td>
                       <td className="erp-td text-right font-mono-num font-semibold text-slate-900">
-                        {formatBDT(row.total, language)}
+                        {fmtMoney(row.total)}
                       </td>
                       <td className="erp-td text-right font-mono-num text-slate-700">
-                        {formatBDT(row.paid, language)}
+                        {fmtMoney(row.paid)}
                       </td>
                       {canViewProfit && (
                         <td className="erp-td text-right font-mono-num text-emerald-700 font-semibold">
-                          {formatBDT(row.profit, language)}
+                          {fmtMoney(row.profit)}
                         </td>
                       )}
                     </tr>
@@ -388,28 +415,74 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
           </div>
         </div>
 
-        {/* Warehouse & Low Stock Alerts Panel */}
+        {/* Expiry, Short Stock & Short Received Alerts Panel */}
         <div className="lg:col-span-5 erp-card overflow-hidden flex flex-col">
           <div className="erp-card-header">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
               <h3 className="text-sm font-semibold text-slate-900">
-                {language === 'bn' ? 'স্টক ও পুটঅ্যাওয়ে অ্যালার্ট' : 'Inventory & Putaway Alerts'}
+                {language === 'bn' ? 'মেয়াদ ও শর্ট আইটেম অ্যালার্ট' : 'Expiry & Short Item Alerts'}
               </h3>
+              {stats.alertSummary.totalAlertCount > 0 && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold rounded bg-rose-100 text-rose-700">
+                  {stats.alertSummary.totalAlertCount}
+                </span>
+              )}
             </div>
-            {isShopModuleEnabled(activeShopData.shop, 'inventory') && (
+            {isShopModuleEnabled(shop, 'inventory') && (
               <button
                 type="button"
-                onClick={() => onNavigate('inventory')}
+                onClick={() => onNavigate('products')}
                 className="text-xs font-medium text-emerald-700 hover:underline"
               >
-                View Stock
+                {language === 'bn' ? 'পণ্য দেখুন' : 'View Products'}
               </button>
             )}
           </div>
 
+          {/* Alert Filter Tabs */}
+          <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap gap-1.5">
+            {(
+              [
+                {
+                  id: 'all',
+                  label: language === 'bn' ? 'সব' : 'All',
+                  count: stats.alertSummary.totalAlertCount,
+                },
+                {
+                  id: 'expiry',
+                  label: language === 'bn' ? 'মেয়াদ শেষ/আসন্ন' : 'Expiry',
+                  count: expiryAlerts.length,
+                },
+                {
+                  id: 'short_stock',
+                  label: language === 'bn' ? 'শর্ট স্টক' : 'Short Stock',
+                  count: shortStockAlerts.length,
+                },
+                {
+                  id: 'short_received',
+                  label: language === 'bn' ? 'শর্ট রিসিভ' : 'Short Rcvd',
+                  count: shortReceivedAlerts.length,
+                },
+              ] as { id: AlertTab; label: string; count: number }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAlertTab(tab.id)}
+                className={`px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                  alertTab === tab.id
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            ))}
+          </div>
+
           {stats.pendingPutawayCount > 0 && (
-            <div className="px-5 py-3 bg-amber-50/80 border-b border-amber-200 flex items-center justify-between gap-3">
+            <div className="px-5 py-2.5 bg-amber-50/80 border-b border-amber-200 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-amber-950 font-medium">
                 <Boxes className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
@@ -419,7 +492,7 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
                     : 'Pending Putaway slip(s) awaiting shelf confirmation'}
                 </span>
               </div>
-              {isShopModuleEnabled(activeShopData.shop, 'purchases') && (
+              {isShopModuleEnabled(shop, 'purchases') && (
                 <button
                   type="button"
                   onClick={() => onNavigate('purchases')}
@@ -432,7 +505,7 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
           )}
 
           {stats.pendingTransferCount > 0 && (
-            <div className="px-5 py-3 bg-emerald-50/80 border-b border-emerald-200 flex items-center justify-between gap-3">
+            <div className="px-5 py-2.5 bg-emerald-50/80 border-b border-emerald-200 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 text-xs text-emerald-950 font-medium">
                 <ArrowLeftRight className="w-4 h-4 text-emerald-700 shrink-0" />
                 <span>
@@ -442,10 +515,10 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
                     : 'Incoming Location Transfer(s) awaiting receive confirmation'}
                 </span>
               </div>
-              {isShopModuleEnabled(activeShopData.shop, 'inventory') && (
+              {isShopModuleEnabled(shop, 'transfers') && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('transfers')}
+                  onClick={() => onNavigate('transfer_in')}
                   className="text-xs font-semibold text-emerald-800 hover:underline whitespace-nowrap"
                 >
                   {language === 'bn' ? 'রিসিভ করুন' : 'Receive'}
@@ -455,31 +528,124 @@ export const ShopOverview: React.FC<{ onNavigate: (tab: string) => void }> = ({ 
           )}
 
           <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto flex-1">
-            {stats.lowStockProducts.length === 0 ? (
+            {(alertTab === 'all' && stats.alertSummary.totalAlertCount === 0) ||
+            (alertTab === 'expiry' && expiryAlerts.length === 0) ||
+            (alertTab === 'short_stock' && shortStockAlerts.length === 0) ||
+            (alertTab === 'short_received' && shortReceivedAlerts.length === 0) ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                All products are above their minimum stock threshold.
+                {alertTab === 'expiry'
+                  ? language === 'bn'
+                    ? 'কোনো মেয়াদ শেষ বা আসন্ন পণ্য নেই।'
+                    : 'No expired or soon-to-expire products.'
+                  : alertTab === 'short_received'
+                    ? language === 'bn'
+                      ? 'কোনো শর্ট-রিসিভড আইটেম নেই।'
+                      : 'No short-received items found.'
+                    : language === 'bn'
+                      ? 'সব পণ্যের স্টক ও মেয়াদ স্বাভাবিক আছে।'
+                      : 'All products are healthy in stock and expiry status.'}
               </div>
             ) : (
-              stats.lowStockProducts.map((p) => (
-                <div key={p.id} className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/60">
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-medium text-slate-900 truncate">
-                      {language === 'bn' && p.nameBn ? p.nameBn : p.nameEn}
+              <>
+                {(alertTab === 'all' || alertTab === 'expiry') &&
+                  expiryAlerts.map((entry) => (
+                    <div
+                      key={`exp-${entry.product.id}`}
+                      className={`px-5 py-3 flex items-center justify-between gap-3 ${
+                        entry.level === 'expired'
+                          ? 'bg-rose-50/70'
+                          : entry.level === 'critical'
+                            ? 'bg-amber-50/80'
+                            : 'hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-medium text-slate-900 truncate">
+                          {language === 'bn' && entry.product.nameBn
+                            ? entry.product.nameBn
+                            : entry.product.nameEn}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate font-mono">
+                          {entry.product.code} · Exp: {formatBDDate(entry.expiryDate, language)}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div
+                          className={`text-xs font-semibold ${
+                            entry.level === 'expired'
+                              ? 'text-rose-700'
+                              : entry.level === 'critical'
+                                ? 'text-rose-600'
+                                : 'text-amber-700'
+                          }`}
+                        >
+                          {getExpiryLabel(entry.daysLeft, language)}
+                        </div>
+                        <div className="text-[11px] text-slate-500 font-mono-num">
+                          Stock {entry.product.currentStock} {entry.product.baseUnit}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate font-mono">
-                      {p.code} · {p.warehouse}
+                  ))}
+
+                {(alertTab === 'all' || alertTab === 'short_stock') &&
+                  shortStockAlerts.map((p) => (
+                    <div
+                      key={`stk-${p.id}`}
+                      className="px-5 py-3 flex items-center justify-between gap-3 hover:bg-slate-50/60"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-medium text-slate-900 truncate">
+                          {language === 'bn' && p.nameBn ? p.nameBn : p.nameEn}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate font-mono">
+                          {p.code} · {p.warehouse}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div
+                          className={`text-xs font-mono-num font-semibold ${
+                            p.currentStock <= 0 ? 'text-rose-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {p.currentStock <= 0
+                            ? language === 'bn'
+                              ? 'স্টক শেষ (0)'
+                              : 'Out of Stock'
+                            : `${language === 'bn' ? 'শর্ট' : 'Short'} (${p.currentStock} ${p.baseUnit})`}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono-num">
+                          Min {p.minStock} {p.baseUnit}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-xs font-mono-num font-semibold text-rose-600">
-                      {p.currentStock <= 0 ? 'Out of Stock' : `Low (${p.currentStock} ${p.baseUnit})`}
+                  ))}
+
+                {(alertTab === 'all' || alertTab === 'short_received') &&
+                  shortReceivedAlerts.map((item) => (
+                    <div
+                      key={item.key}
+                      className="px-5 py-3 flex items-center justify-between gap-3 bg-indigo-50/30 hover:bg-indigo-50/60"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-medium text-slate-900 truncate">
+                          {item.productName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate font-mono">
+                          {item.sourceType} {item.sourceRef} · {formatBDDate(item.date, language)}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="text-xs font-mono-num font-semibold text-indigo-700">
+                          -{item.shortQty} {item.unit} {language === 'bn' ? 'কম' : 'short'}
+                        </div>
+                        <div className="text-[11px] text-slate-400 font-mono-num">
+                          {item.receivedQty}/{item.expectedQty} {item.unit}
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-400 font-mono-num">
-                      Min {p.minStock} {p.baseUnit}
-                    </div>
-                  </div>
-                </div>
-              ))
+                  ))}
+              </>
             )}
           </div>
         </div>
