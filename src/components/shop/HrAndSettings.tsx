@@ -1388,7 +1388,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
         <div className="erp-modal-overlay">
           <form
             onSubmit={handleSaveEmployee}
-            className="erp-modal-panel max-w-2xl space-y-4 my-8"
+            className="erp-modal-panel max-w-2xl space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-semibold text-slate-900">
@@ -1575,7 +1575,7 @@ export const HrAndSettings: React.FC<{ initialSubTab?: SubTab }> = ({
         <div className="erp-modal-overlay">
           <form
             onSubmit={handleUpdateStaff}
-            className="erp-modal-panel max-w-lg space-y-4 my-8"
+            className="erp-modal-panel max-w-lg space-y-4"
           >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>

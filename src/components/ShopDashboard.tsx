@@ -435,7 +435,7 @@ export const ShopDashboard: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row print:block print:min-h-0 print:bg-white">
+    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row overflow-x-clip print:block print:min-h-0 print:bg-white">
       {/* Backdrop for Mobile Drawer or Expanded Desktop Sidebar */}
       {isSidebarOpen && (
         <div
@@ -679,12 +679,12 @@ export const ShopDashboard: React.FC = () => {
         )}
 
         {/* Single-Row Top Bar */}
-        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 no-print">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50"
+              className="lg:hidden p-2 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 shrink-0"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
@@ -778,9 +778,10 @@ export const ShopDashboard: React.FC = () => {
               }}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
               title={t(language, 'logout')}
+              aria-label={t(language, 'logout')}
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>{t(language, 'logout')}</span>
+              <span className="hidden sm:inline">{t(language, 'logout')}</span>
             </button>
           </div>
         </header>

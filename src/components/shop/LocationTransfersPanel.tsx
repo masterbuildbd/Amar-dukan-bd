@@ -1993,7 +1993,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
       {/* NEW LOCATION TRANSFER (DISPATCH) MODAL */}
       {showCreateModal && (
         <div className="erp-modal-overlay no-print">
-          <div className="erp-modal-panel max-w-4xl space-y-4 my-6">
+          <div className="erp-modal-panel max-w-4xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
@@ -2338,7 +2338,7 @@ export const LocationTransfersPanel: React.FC<LocationTransfersPanelProps> = ({
       {/* RECEIVE ITEMS MODAL */}
       {receiveTarget && (
         <div className="erp-modal-overlay no-print">
-          <div className="erp-modal-panel max-w-3xl space-y-4 my-6">
+          <div className="erp-modal-panel max-w-3xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">

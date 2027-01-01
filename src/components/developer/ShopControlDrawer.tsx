@@ -396,17 +396,22 @@ export const ShopControlDrawer: React.FC<Props> = ({
 
   return (
     <div className="erp-modal-overlay">
-      <div className="erp-modal-panel max-w-4xl space-y-5 my-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-base font-semibold text-slate-900">
+      <div className="erp-modal-panel max-w-4xl space-y-5">
+        <div className="sticky top-0 z-10 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 py-3.5 bg-white/95 backdrop-blur-xs flex items-start justify-between gap-3 border-b border-slate-200 rounded-t-xl">
+          <div className="min-w-0">
+            <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
               Shop Control · {shop.name} ({shop.shopCode})
             </h3>
-            <p className="text-[11px] text-slate-500">
-              Model: <strong>{shop.shopModel || 'Full ERP'}</strong> · All Manager/HR changes generate Developer Audit Notifications
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Model: <strong>{shop.shopModel || 'Full ERP'}</strong> · All Manager/HR changes generate audit notifications
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg shrink-0"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -467,7 +472,7 @@ export const ShopControlDrawer: React.FC<Props> = ({
               <>
                 <div className="space-y-2">
                   <div className="text-xs font-semibold text-slate-900">1. Choose Shop Model Preset</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                     {(Object.keys(SHOP_MODEL_PRESETS) as Exclude<ShopModelType, 'Custom'>[]).map((modelKey) => {
                       const preset = SHOP_MODEL_PRESETS[modelKey];
                       const active = shopModel === modelKey;
@@ -540,13 +545,13 @@ export const ShopControlDrawer: React.FC<Props> = ({
                         <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
                           {groupName}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
                           {groupMods.map((mod) => {
                             const checked = mod.lockedOn || enabledModules.includes(mod.key);
                             return (
                               <label
                                 key={mod.key}
-                                className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs ${
+                                className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs min-w-0 ${
                                   mod.lockedOn
                                     ? 'bg-slate-100 border-slate-200'
                                     : checked

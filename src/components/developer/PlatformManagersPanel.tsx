@@ -290,7 +290,7 @@ export const PlatformManagersPanel: React.FC<Props> = ({ shops }) => {
       {/* CREATE / EDIT PLATFORM MANAGER / HR MODAL */}
       {showModal && (
         <div className="erp-modal-overlay">
-          <div className="erp-modal-panel max-w-3xl space-y-4 my-8">
+          <div className="erp-modal-panel max-w-3xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-emerald-700" />

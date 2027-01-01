@@ -991,7 +991,7 @@ export const DeveloperProductControl: React.FC<Props> = ({ shops, initialShopId 
       {/* ADD / EDIT PRODUCT MODAL */}
       {showModal && selectedShop && (
         <div className="erp-modal-overlay">
-          <div className="erp-modal-panel max-w-3xl space-y-4 my-8">
+          <div className="erp-modal-panel max-w-3xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">
@@ -1063,7 +1063,7 @@ export const DeveloperProductControl: React.FC<Props> = ({ shops, initialShopId 
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Product #, Code & Barcode
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <input
                       type="text"
                       value={form.productNumber}

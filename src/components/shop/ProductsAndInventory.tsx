@@ -1952,7 +1952,7 @@ export const ProductsAndInventory: React.FC<{ initialSubTab?: SubTab }> = ({
       {/* ADD / EDIT PRODUCT MODAL */}
       {showModal && (
         <div className="erp-modal-overlay no-print">
-          <div className="erp-modal-panel max-w-3xl space-y-4 my-8">
+          <div className="erp-modal-panel max-w-3xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-semibold text-slate-900">
                 {editing ? `Edit Product · ${editing.nameEn}` : 'Add New Product'}

@@ -2675,7 +2675,7 @@ export const PurchasesAndSuppliers: React.FC<{
       {/* NEW OPERATION / DOCUMENT OR CONVERT PRN -> PO MODAL */}
       {showPurchaseModal && (
         <div className="erp-modal-overlay no-print">
-          <form onSubmit={handleCreatePurchase} className="erp-modal-panel max-w-4xl space-y-4 my-8">
+          <form onSubmit={handleCreatePurchase} className="erp-modal-panel max-w-4xl space-y-4">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-display font-semibold text-slate-900">
@@ -3147,7 +3147,7 @@ export const PurchasesAndSuppliers: React.FC<{
       {/* DEDICATED GR (GOODS RECEIPT) VERIFICATION MODAL FROM PO OR PRN */}
       {grSourceDoc && (
         <div className="erp-modal-overlay no-print">
-          <form onSubmit={handleSubmitGrFromSource} className="erp-modal-panel max-w-5xl space-y-4 my-8">
+          <form onSubmit={handleSubmitGrFromSource} className="erp-modal-panel max-w-5xl space-y-4">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-display font-semibold text-slate-900">

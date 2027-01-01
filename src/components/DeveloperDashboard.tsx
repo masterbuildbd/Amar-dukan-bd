@@ -1006,7 +1006,7 @@ export const DeveloperDashboard: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row print:block print:min-h-0 print:bg-white">
+    <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row overflow-x-clip print:block print:min-h-0 print:bg-white">
       {/* Backdrop for Mobile Drawer or Expanded Desktop Sidebar */}
       {isSidebarOpen && (
         <div
@@ -1185,12 +1185,12 @@ export const DeveloperDashboard: React.FC = () => {
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Clean Single-Row Top Header (Matches Shop Top Bar) */}
-        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 no-print">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50"
+              className="lg:hidden p-2 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50 shrink-0"
               aria-label="Open navigation"
             >
               <Menu className="w-4 h-4" />
@@ -1199,18 +1199,18 @@ export const DeveloperDashboard: React.FC = () => {
               <div className="text-[11px] text-slate-500 truncate">
                 {platformConfig?.platformName || 'DokanOS'} <span aria-hidden="true">/</span> {activeTitle}
               </div>
-              <h1 className="text-base sm:text-lg font-display font-bold text-slate-900 truncate tracking-tight">
+              <h1 className="text-sm sm:text-lg font-display font-bold text-slate-900 truncate tracking-tight">
                 {activeTitle}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {isRootDev && (
               <button
                 type="button"
                 onClick={() => setTab('notifications')}
-                className={`px-2.5 sm:px-3 py-1.5 text-xs font-medium border rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-2 sm:px-3 py-1.5 text-xs font-medium border rounded-lg flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 ${
                   effectiveTab === 'notifications'
                     ? 'bg-slate-900 text-white border-slate-900'
                     : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -1259,9 +1259,10 @@ export const DeveloperDashboard: React.FC = () => {
               }}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-600 hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
               aria-label="Logout"
+              title={language === 'bn' ? 'লগআউট' : 'Logout'}
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>{language === 'bn' ? 'লগআউট' : 'Logout'}</span>
+              <span className="hidden sm:inline">{language === 'bn' ? 'লগআউট' : 'Logout'}</span>
             </button>
           </div>
         </header>
@@ -2601,15 +2602,16 @@ export const DeveloperDashboard: React.FC = () => {
       {/* CREATE / EDIT SHOP MODAL */}
       {showShopModal && (
         <div className="erp-modal-overlay">
-          <div className="erp-modal-panel max-w-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-base font-semibold text-slate-900">
+          <div className="erp-modal-panel max-w-2xl space-y-4">
+            <div className="sticky top-0 z-10 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 py-3.5 bg-white/95 backdrop-blur-xs flex items-center justify-between border-b border-slate-200 rounded-t-xl">
+              <h3 className="text-sm sm:text-base font-semibold text-slate-900 truncate">
                 {editingShop ? `Edit Shop: ${editingShop.name}` : 'Create New Shop Account'}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowShopModal(false)}
-                className="p-1 text-slate-400 hover:text-slate-700 rounded-md"
+                aria-label="Close modal"
+                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

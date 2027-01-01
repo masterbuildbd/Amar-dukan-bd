@@ -10,12 +10,14 @@
 
   html {
     color-scheme: light;
+    overflow-x: clip;
   }
 
   body {
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -122,7 +124,7 @@
   }
 
   .erp-card-header {
-    @apply px-5 py-3.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3;
+    @apply px-3.5 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3;
   }
 
   .erp-input {
@@ -285,19 +287,19 @@
   }
 
   .erp-th {
-    @apply px-4 py-2.5 font-semibold whitespace-nowrap;
+    @apply px-3 sm:px-4 py-2.5 font-semibold whitespace-nowrap;
   }
 
   .erp-td {
-    @apply px-4 py-2.5 text-xs align-middle;
+    @apply px-3 sm:px-4 py-2.5 text-xs align-middle;
   }
 
   .erp-modal-overlay {
-    @apply fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-4 overflow-y-auto;
+    @apply fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px] flex items-start justify-center p-2 sm:p-4 md:p-6 overflow-y-auto overflow-x-hidden overscroll-contain;
   }
 
   .erp-modal-panel {
-    @apply bg-white border border-slate-200 rounded-xl shadow-xl w-full p-6;
+    @apply bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-full min-w-0 p-4 sm:p-6 my-auto max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2.5rem)] overflow-y-auto overflow-x-hidden;
   }
 }
 

@@ -107,7 +107,7 @@ export const PurchaseRequisitionDetailView: React.FC<PurchaseRequisitionDetailVi
     <PrintPortal>
       <div
         data-print-overlay="true"
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto print:static print:overflow-visible print:p-0 print:bg-white print:block"
+        className="fixed inset-0 z-50 flex items-start justify-center p-2 sm:p-5 bg-slate-900/50 backdrop-blur-xs overflow-y-auto overflow-x-hidden print:static print:overflow-visible print:p-0 print:bg-white print:block"
         role="dialog"
         aria-modal="true"
         aria-labelledby="pr-detail-title"

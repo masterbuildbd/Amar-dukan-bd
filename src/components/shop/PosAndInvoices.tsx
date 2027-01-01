@@ -1278,7 +1278,7 @@ export const PosAndInvoices: React.FC<{ initialSubTab?: 'pos' | 'invoices' }> = 
               </div>
 
               {/* Adjustments */}
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-500 mb-1">
                     Discount ({getShopTaxConfig(activeShopData?.shop).currencySymbol})

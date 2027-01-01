@@ -329,7 +329,7 @@ export const CustomDocumentInvoice: React.FC<CustomDocumentInvoiceProps> = ({
       <PrintPortal>
         <div
           data-print-overlay="true"
-          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto print:static print:block print:overflow-visible print:bg-white print:p-0"
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-[2px] flex items-start justify-center p-2 sm:p-5 overflow-y-auto overflow-x-hidden print:static print:block print:overflow-visible print:bg-white print:p-0"
           onClick={onClose}
         >
           <StandardPrintSheet
